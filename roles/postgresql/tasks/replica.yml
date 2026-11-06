@@ -1,0 +1,25 @@
+- name: Mot de passe de réplication
+  ansible.builtin.copy:
+    dest: /var/lib/postgresql/.pgpass
+    content: "*:*:*:replicator:{{ postgresql_replication_password }}\n"
+    owner: postgres
+    group: postgres
+    mode: "0600"
+
+# Ne tourne qu'une fois. Le repère est hors du répertoire de données et survit à une promotion :
+# sans lui, une réplique promue (plus de standby.signal) serait effacée au passage suivant.
+- name: Copie initiale depuis le primaire
+  ansible.builtin.shell: |
+    set -e
+    systemctl stop {{ postgresql_service }}
+    rm -rf {{ postgresql_data_dir }}
+    su postgres -c 'pg_basebackup -h {{ hostvars[postgresql_primary].ansible_default_ipv4.address }} -U replicator -D {{ postgresql_data_dir }} -R -S {{ inventory_hostname }} -X stream -c fast'
+    touch /var/lib/postgresql/.replica-bootstrapped
+  args:
+    creates: /var/lib/postgresql/.replica-bootstrapped
+
+- name: PostgreSQL démarré
+  ansible.builtin.systemd_service:
+    name: "{{ postgresql_service }}"
+    state: started
+    enabled: true

@@ -1,0 +1,63 @@
+- name: Paquets du front
+  ansible.builtin.apt:
+    name: [haproxy, keepalived, nginx]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Dossier du service de démo
+  ansible.builtin.file:
+    path: /srv/demo
+    state: directory
+    mode: "0755"
+
+- name: Pages du service de démo
+  ansible.builtin.copy:
+    dest: "/srv/demo/{{ item.name }}"
+    content: "{{ item.content }}\n"
+    mode: "0644"
+  loop:
+    - { name: index.html, content: "linux-checkup, servi par {{ inventory_hostname }}" }
+    - { name: health, content: ok }
+
+- name: Unité du service de démo
+  ansible.builtin.copy:
+    src: demo.service
+    dest: /etc/systemd/system/demo.service
+    mode: "0644"
+  notify: Redémarrer demo
+
+- name: Pas de site par défaut (HAProxy écoute sur le port 80)
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Recharger nginx
+
+- name: nginx devant le service de démo
+  ansible.builtin.copy:
+    src: demo-nginx.conf
+    dest: /etc/nginx/conf.d/demo.conf
+    mode: "0644"
+  notify: Recharger nginx
+
+- name: HAProxy
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    mode: "0644"
+    validate: /usr/sbin/haproxy -c -f %s
+  notify: Recharger haproxy
+
+- name: keepalived
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    mode: "0644"
+  notify: Redémarrer keepalived
+
+- name: Services du front actifs
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  loop: [demo, nginx, haproxy, keepalived]

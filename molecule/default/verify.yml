@@ -1,0 +1,102 @@
+- name: Pare-feu
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Entrées refusées par défaut
+      ansible.builtin.command: nft list chain inet checkup input
+      register: input
+      changed_when: false
+      failed_when: "'policy drop' not in input.stdout"
+
+- name: La VIP est sur un seul front
+  hosts: front
+  gather_facts: false
+  tasks:
+    - name: Adresses du front
+      ansible.builtin.command: ip -o -4 addr show
+      register: addresses
+      changed_when: false
+
+    - name: Un seul porteur
+      ansible.builtin.assert:
+        that: holders | length == 1
+        fail_msg: "VIP portée par : {{ holders }}"
+      vars:
+        holders: "{{ groups['front'] | select('in', groups['front'] | map('extract', hostvars) | selectattr('addresses.stdout', 'search', front_vip ~ '/') | map(attribute='inventory_hostname')) }}"
+      run_once: true
+
+- name: Le site répond sur la VIP, depuis une autre machine
+  hosts: monitoring
+  gather_facts: false
+  tasks:
+    - name: Page servie par HAProxy puis nginx
+      ansible.builtin.uri:
+        url: "http://{{ front_vip }}/"
+        return_content: true
+      register: page
+      failed_when: "'linux-checkup' not in page.content"
+
+- name: La VIP bascule quand HAProxy tombe
+  hosts: front
+  gather_facts: false
+  tasks:
+    - name: Arrêt de HAProxy sur le porteur
+      ansible.builtin.systemd_service:
+        name: haproxy
+        state: stopped
+      when: inventory_hostname == groups['front'][0]
+
+    - name: Le second front reprend la VIP
+      ansible.builtin.command: ip -o -4 addr show
+      register: addresses
+      changed_when: false
+      until: (front_vip ~ '/') in addresses.stdout
+      retries: 15
+      delay: 1
+      when: inventory_hostname == groups['front'][1]
+
+    - name: Redémarrage de HAProxy
+      ansible.builtin.systemd_service:
+        name: haproxy
+        state: started
+      when: inventory_hostname == groups['front'][0]
+
+    - name: Le premier front la récupère
+      ansible.builtin.command: ip -o -4 addr show
+      register: addresses
+      changed_when: false
+      until: (front_vip ~ '/') in addresses.stdout
+      retries: 15
+      delay: 1
+      when: inventory_hostname == groups['front'][0]
+
+- name: Réplication PostgreSQL
+  hosts: db_primary
+  gather_facts: false
+  tasks:
+    - name: Chaque réplique est en streaming sur son slot
+      ansible.builtin.command: >-
+        psql -Atc "select count(*) from pg_replication_slots s
+                   join pg_stat_replication r on r.pid = s.active_pid
+                   where r.state = 'streaming'"
+      become: true
+      become_user: postgres
+      register: streaming
+      changed_when: false
+      failed_when: streaming.stdout | int != groups['db_replica'] | length
+
+- name: Redis
+  hosts: redis
+  gather_facts: false
+  tasks:
+    - name: Refuse sans mot de passe
+      ansible.builtin.command: redis-cli ping
+      register: anonymous
+      changed_when: false
+      failed_when: "'NOAUTH' not in anonymous.stdout"
+
+    - name: Répond avec le mot de passe de sa configuration
+      ansible.builtin.shell: REDISCLI_AUTH=$(awk '/^requirepass/ {print $2}' /etc/redis/checkup.conf) redis-cli ping
+      register: auth
+      changed_when: false
+      failed_when: auth.stdout != 'PONG'

@@ -1,0 +1,26 @@
+- name: Paquet Redis
+  ansible.builtin.apt:
+    name: redis-server
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Réglages du lab, lus après ceux du paquet
+  ansible.builtin.template:
+    src: checkup.conf.j2
+    dest: /etc/redis/checkup.conf
+    owner: redis
+    group: redis
+    mode: "0640"
+  notify: Redémarrer Redis
+
+- name: Inclure les réglages du lab
+  ansible.builtin.lineinfile:
+    path: /etc/redis/redis.conf
+    line: include /etc/redis/checkup.conf
+  notify: Redémarrer Redis
+
+- name: Redis démarré
+  ansible.builtin.systemd_service:
+    name: redis-server
+    state: started
+    enabled: true

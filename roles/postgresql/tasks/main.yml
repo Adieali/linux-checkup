@@ -1,0 +1,30 @@
+- name: Paquets PostgreSQL
+  ansible.builtin.apt:
+    name: [postgresql, python3-psycopg2, acl]
+    update_cache: true
+    cache_valid_time: 3600
+  environment:
+    # Le cluster créé par le paquet prend l'encodage de la locale d'installation.
+    LANG: C.UTF-8
+
+- name: Réglages de l'instance
+  ansible.builtin.template:
+    src: checkup.conf.j2
+    dest: "{{ postgresql_conf_dir }}/conf.d/checkup.conf"
+    owner: postgres
+    group: postgres
+    mode: "0644"
+  notify: Redémarrer PostgreSQL
+
+- name: Accès autorisés
+  ansible.builtin.template:
+    src: pg_hba.conf.j2
+    dest: "{{ postgresql_conf_dir }}/pg_hba.conf"
+    owner: postgres
+    group: postgres
+    mode: "0640"
+  notify: Recharger PostgreSQL
+
+- name: Primaire ou réplique
+  ansible.builtin.include_tasks:
+    file: "{{ 'primary' if inventory_hostname == postgresql_primary else 'replica' }}.yml"

@@ -1,0 +1,44 @@
+# Le lab : 5 serveurs Debian 13 sur un réseau à part.
+# Les adresses dynamiques restent sous .128, la VIP des fronts est au-dessus (group_vars/all.yml).
+dependency:
+  name: galaxy
+  options:
+    requirements-file: ${MOLECULE_PROJECT_DIRECTORY}/requirements.yml
+driver:
+  name: docker
+platforms:
+  - &server
+    name: front1
+    groups: [front]
+    image: checkup-debian13
+    dockerfile: Dockerfile.j2
+    pre_build_image: false
+    privileged: true
+    cgroupns_mode: private
+    override_command: false
+    networks:
+      - name: checkup
+    docker_networks:
+      - name: checkup
+        ipam_config:
+          - subnet: 172.30.0.0/24
+            iprange: 172.30.0.0/25
+  - <<: *server
+    name: front2
+    groups: [front]
+  - <<: *server
+    name: db1
+    groups: [db, db_primary, redis]
+  - <<: *server
+    name: db2
+    groups: [db, db_replica]
+  - <<: *server
+    name: mon
+    groups: [monitoring]
+provisioner:
+  name: ansible
+  playbooks:
+    converge: ../../site.yml
+  inventory:
+    links:
+      group_vars: ../../group_vars/

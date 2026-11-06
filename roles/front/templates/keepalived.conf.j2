@@ -1,0 +1,34 @@
+# {{ ansible_managed }}
+global_defs {
+    enable_script_security
+    script_user root
+}
+
+# Un front dont HAProxy est arrêté lâche la VIP.
+vrrp_script haproxy_running {
+    script "/usr/bin/pgrep -x haproxy"
+    interval 2
+    fall 2
+    rise 2
+}
+
+vrrp_instance web {
+    state BACKUP
+    interface {{ ansible_default_ipv4.interface }}
+    virtual_router_id 51
+    priority {{ 150 if inventory_hostname == groups['front'][0] else 100 }}
+    advert_int 1
+    # Unicast : le multicast ne passe pas partout (réseaux de conteneurs, certains clouds).
+    unicast_src_ip {{ ansible_default_ipv4.address }}
+    unicast_peer {
+{% for host in groups['front'] if host != inventory_hostname %}
+        {{ hostvars[host].ansible_default_ipv4.address }}
+{% endfor %}
+    }
+    virtual_ipaddress {
+        {{ front_vip }}/{{ ansible_default_ipv4.prefix }} dev {{ ansible_default_ipv4.interface }}
+    }
+    track_script {
+        haproxy_running
+    }
+}

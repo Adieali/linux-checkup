@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+global
+    log /dev/log local0
+    chroot /var/lib/haproxy
+    stats socket /run/haproxy/admin.sock mode 660 level admin
+    user haproxy
+    group haproxy
+    daemon
+
+defaults
+    log global
+    mode http
+    option httplog
+    timeout connect 5s
+    timeout client 30s
+    timeout server 30s
+
+frontend web
+    bind :80
+    default_backend fronts
+
+backend fronts
+    # Contrôle HTTP de bout en bout (nginx et le service) : un port ouvert ne prouve pas qu'un serveur répond.
+    option httpchk GET /health
+    http-check expect status 200
+{% for host in groups['front'] %}
+    server {{ host }} {{ hostvars[host].ansible_default_ipv4.address }}:8000 check
+{% endfor %}

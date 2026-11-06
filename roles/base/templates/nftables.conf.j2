@@ -1,0 +1,47 @@
+#!/usr/sbin/nft -f
+# {{ ansible_managed }}
+# Une table à nous, recréée à chaque chargement : pas de « flush ruleset »,
+# qui effacerait aussi les règles posées par d'autres (le DNS de Docker, un orchestrateur).
+{% macro ips(group) -%}
+{{ groups[group] | map('extract', hostvars, ['ansible_default_ipv4', 'address']) | join(', ') }}
+{%- endmacro %}
+
+table inet checkup
+delete table inet checkup
+
+table inet checkup {
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+
+    # Sans destination-unreachable (IPv4) ni packet-too-big (IPv6), la découverte du MTU casse :
+    # les petits échanges passent, les gros se figent.
+    ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept
+    meta l4proto ipv6-icmp icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
+
+    tcp dport 22 accept
+{% if 'front' in group_names %}
+
+    # Front : le site sur la VIP, nginx pour les HAProxy, VRRP entre les deux fronts.
+    tcp dport 80 accept
+    tcp dport 8000 ip saddr { {{ ips('front') }} } accept
+    ip protocol vrrp ip saddr { {{ ips('front') }} } accept
+{% endif %}
+{% if 'db' in group_names %}
+
+    # PostgreSQL : les applications, la réplique.
+    tcp dport 5432 ip saddr { {{ ips('front') }}, {{ ips('db') }} } accept
+{% endif %}
+{% if 'redis' in group_names %}
+
+    tcp dport 6379 ip saddr { {{ ips('front') }} } accept
+{% endif %}
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+  }
+}

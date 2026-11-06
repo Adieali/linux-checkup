@@ -1,0 +1,13 @@
+# Serveur Debian 13 avec systemd, le même principe que l'image de linux-doctor.
+# Tout le reste est installé par les rôles Ansible.
+FROM debian:13
+
+ENV container=docker DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends systemd systemd-sysv python3 python3-apt procps iproute2 \
+ && rm -rf /var/lib/apt/lists/* \
+ && systemctl mask getty.target systemd-udevd.service systemd-logind.service systemd-modules-load.service
+
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

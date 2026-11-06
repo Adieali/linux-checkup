@@ -1,0 +1,19 @@
+- name: Socle commun
+  hosts: all
+  roles: [base]
+
+- name: Fronts
+  hosts: front
+  roles: [front]
+
+- name: PostgreSQL primaire
+  hosts: db_primary
+  roles: [postgresql]
+
+- name: PostgreSQL réplique
+  hosts: db_replica
+  roles: [postgresql]
+
+- name: Redis
+  hosts: redis
+  roles: [redis]

@@ -1,0 +1,47 @@
+- name: Paquets du socle
+  ansible.builtin.apt:
+    name: [nftables, openssh-server, curl, ca-certificates, less]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Dossier des surcharges de journald
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Journal persistant
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/checkup.conf
+    content: |
+      [Journal]
+      Storage=persistent
+    mode: "0644"
+  notify: Redémarrer journald
+
+- name: Durcissement SSH
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/checkup.conf
+    content: |
+      PermitRootLogin prohibit-password
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      X11Forwarding no
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Recharger ssh
+
+- name: Pare-feu
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    mode: "0755"
+    validate: /usr/sbin/nft -c -f %s
+  notify: Recharger nftables
+
+- name: Services du socle actifs
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [nftables, ssh]

@@ -1,0 +1,10 @@
+[Unit]
+Description=Service de démo derrière nginx
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1 --directory /srv/demo --protocol HTTP/1.1
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

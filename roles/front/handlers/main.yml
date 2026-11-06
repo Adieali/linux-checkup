@@ -1,0 +1,20 @@
+- name: Redémarrer demo
+  ansible.builtin.systemd_service:
+    name: demo
+    state: restarted
+    daemon_reload: true
+
+- name: Recharger nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+
+- name: Recharger haproxy
+  ansible.builtin.systemd_service:
+    name: haproxy
+    state: reloaded
+
+- name: Redémarrer keepalived
+  ansible.builtin.systemd_service:
+    name: keepalived
+    state: restarted

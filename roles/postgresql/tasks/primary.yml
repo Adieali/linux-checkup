@@ -1,0 +1,20 @@
+- name: PostgreSQL démarré
+  ansible.builtin.systemd_service:
+    name: "{{ postgresql_service }}"
+    state: started
+    enabled: true
+
+- name: Rôle de réplication
+  community.postgresql.postgresql_user:
+    name: replicator
+    password: "{{ postgresql_replication_password }}"
+    role_attr_flags: REPLICATION,LOGIN
+  become: true
+  become_user: postgres
+
+- name: Un slot par réplique
+  community.postgresql.postgresql_slot:
+    name: "{{ item }}"
+  loop: "{{ groups['db_replica'] }}"
+  become: true
+  become_user: postgres

@@ -1,0 +1,10 @@
+# Les modules PostgreSQL passent par l'utilisateur postgres ; il n'y a pas de sudo sur les serveurs.
+ansible_become_method: su
+
+# Mots de passe générés au premier passage, gardés hors de git.
+credentials_dir: "{{ playbook_dir }}/.credentials"
+postgresql_replication_password: "{{ lookup('ansible.builtin.password', credentials_dir ~ '/postgresql-replicator', length=32, chars=['ascii_letters', 'digits']) }}"
+redis_password: "{{ lookup('ansible.builtin.password', credentials_dir ~ '/redis', length=32, chars=['ascii_letters', 'digits']) }}"
+
+front_vip: 172.30.0.200
+postgresql_version: 17
