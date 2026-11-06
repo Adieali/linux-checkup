@@ -12,6 +12,23 @@
   become: true
   become_user: postgres
 
+# postgres_exporter tourne sous l'utilisateur système postgres-exp et passe par le socket :
+# l'authentification peer suffit, aucun mot de passe à gérer. Le rôle arrive sur la réplique par la réplication.
+- name: Rôle de supervision
+  community.postgresql.postgresql_user:
+    name: postgres-exp
+    role_attr_flags: LOGIN
+  become: true
+  become_user: postgres
+
+- name: Lecture des statistiques pour la supervision
+  community.postgresql.postgresql_membership:
+    memberships:
+      - groups: [pg_monitor]
+        target_roles: [postgres-exp]
+  become: true
+  become_user: postgres
+
 - name: Un slot par réplique
   community.postgresql.postgresql_slot:
     name: "{{ item }}"

@@ -17,3 +17,55 @@
 - name: Redis
   hosts: redis
   roles: [redis]
+
+- name: Exporter système
+  hosts: all
+  roles: [prometheus.prometheus.node_exporter]
+
+- name: Exporter PostgreSQL
+  hosts: db
+  roles: [prometheus.prometheus.postgres_exporter]
+
+- name: Exporter Redis
+  hosts: redis
+  roles: [prometheus.prometheus.redis_exporter]
+  post_tasks:
+    # Le rôle mettrait le mot de passe dans l'unité, lisible par tous (et par systemctl show).
+    # Ce fichier n'est lisible que par root, systemd le lit avant de baisser les droits.
+    - name: Mot de passe de l'exporter, lisible par root seul
+      ansible.builtin.copy:
+        dest: /etc/redis_exporter/password.env
+        content: "REDIS_PASSWORD={{ redis_password }}\n"
+        owner: root
+        group: root
+        mode: "0600"
+      register: exporter_password
+      no_log: true
+
+    - name: Dossier des surcharges de l'unité
+      ansible.builtin.file:
+        path: /etc/systemd/system/redis_exporter.service.d
+        state: directory
+        mode: "0755"
+
+    - name: L'unité lit ce fichier (EnvironmentFile l'emporte sur Environment)
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/redis_exporter.service.d/password.conf
+        content: |
+          [Service]
+          EnvironmentFile=/etc/redis_exporter/password.env
+        mode: "0644"
+      register: exporter_dropin
+
+    - name: Redémarrer l'exporter avec son mot de passe
+      ansible.builtin.systemd_service:
+        name: redis_exporter
+        state: restarted
+        daemon_reload: true
+      when: exporter_password.changed or exporter_dropin.changed
+
+- name: Supervision
+  hosts: monitoring
+  roles:
+    - prometheus.prometheus.alertmanager
+    - prometheus.prometheus.prometheus

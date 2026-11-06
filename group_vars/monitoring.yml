@@ -1,0 +1,34 @@
+# Pas les règles d'exemple de la collection : chaque alerte d'ici a son runbook et son test.
+prometheus_alert_rules: []
+# Chemin absolu : fileglob cherche un motif relatif dans les dossiers files/, pas à côté du playbook.
+prometheus_alert_rules_files:
+  - "{{ playbook_dir }}/prometheus/rules/*.yml"
+
+prometheus_alertmanager_config:
+  - static_configs:
+      - targets: [localhost:9093]
+
+prometheus_scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]
+  - job_name: alertmanager
+    static_configs:
+      - targets: [localhost:9093]
+  - job_name: node
+    static_configs:
+      - targets: "{{ groups['all'] | product([':9100']) | map('join') }}"
+  - job_name: postgres
+    static_configs:
+      - targets: "{{ groups['db'] | product([':9187']) | map('join') }}"
+  - job_name: redis
+    static_configs:
+      - targets: "{{ groups['redis'] | product([':9121']) | map('join') }}"
+
+# Les alertes se lisent dans l'interface d'Alertmanager ; aucun envoi dans le lab.
+alertmanager_template_files: []
+alertmanager_receivers:
+  - name: aucun-envoi
+alertmanager_route:
+  receiver: aucun-envoi
+  group_by: [alertname, instance]

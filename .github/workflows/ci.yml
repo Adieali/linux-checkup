@@ -11,6 +11,16 @@ permissions:
   contents: read
 
 jobs:
+  regles:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tests promtool des alertes
+        # Même version que celle déployée par la collection (prometheus_version).
+        run: docker run --rm -v "$PWD/prometheus:/p" --entrypoint sh prom/prometheus:v3.14.0 -c 'promtool test rules /p/tests/*.yml'
+      - name: Chaque alerte a son runbook
+        run: scripts/check-runbooks.sh
+
   molecule:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

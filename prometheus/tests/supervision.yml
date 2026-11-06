@@ -1,0 +1,28 @@
+rule_files:
+  - ../rules/supervision.yml
+
+evaluation_interval: 1m
+
+tests:
+  # db1 cesse de répondre à t=2m, db2 reste joignable.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node", instance="db1:9100"}'
+        values: '1 1 0 0 0 0'
+      - series: 'up{job="node", instance="db2:9100"}'
+        values: '1 1 1 1 1 1'
+    alert_rule_test:
+      # Une coupure plus courte que le délai de 2 minutes ne réveille personne.
+      - eval_time: 3m
+        alertname: ScrapeTargetDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ScrapeTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: node
+              instance: db1:9100
+            exp_annotations:
+              summary: "node ne répond plus sur db1:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/ScrapeTargetDown.md

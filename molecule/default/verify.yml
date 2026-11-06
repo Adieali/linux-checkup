@@ -100,3 +100,42 @@
       register: auth
       changed_when: false
       failed_when: auth.stdout != 'PONG'
+
+- name: Supervision
+  hosts: monitoring
+  gather_facts: false
+  vars:
+    # node partout, postgres sur chaque base, redis, plus Prometheus et Alertmanager eux-mêmes.
+    expected_targets: "{{ groups['all'] | length + groups['db'] | length + groups['redis'] | length + 2 }}"
+  tasks:
+    - name: Prometheus lit toutes ses cibles
+      ansible.builtin.uri:
+        url: http://localhost:9090/api/v1/targets?state=active
+        return_content: true
+      register: targets
+      vars:
+        up: "{{ targets.json.data.activeTargets | selectattr('health', 'eq', 'up') | list }}"
+      until: up | length == expected_targets | int
+      retries: 20
+      delay: 3
+
+    - name: Les règles du dépôt sont chargées
+      ansible.builtin.uri:
+        url: http://localhost:9090/api/v1/rules
+        return_content: true
+      register: rules
+      failed_when: "'ScrapeTargetDown' not in rules.content"
+
+    - name: Prometheus envoie ses alertes à Alertmanager
+      ansible.builtin.uri:
+        url: http://localhost:9090/api/v1/alertmanagers
+        return_content: true
+      register: alertmanagers
+      failed_when: alertmanagers.json.data.activeAlertmanagers | length != 1
+
+    - name: Aucune alerte active sur une plateforme saine
+      ansible.builtin.uri:
+        url: http://localhost:9090/api/v1/alerts
+        return_content: true
+      register: alerts
+      failed_when: alerts.json.data.alerts | rejectattr('state', 'eq', 'inactive') | list | length > 0

@@ -23,6 +23,7 @@ table inet checkup {
     meta l4proto ipv6-icmp icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
 
     tcp dport 22 accept
+    tcp dport 9100 ip saddr { {{ ips('monitoring') }} } accept
 {% if 'front' in group_names %}
 
     # Front : le site sur la VIP, nginx pour les HAProxy, VRRP entre les deux fronts.
@@ -34,10 +35,12 @@ table inet checkup {
 
     # PostgreSQL : les applications, la réplique.
     tcp dport 5432 ip saddr { {{ ips('front') }}, {{ ips('db') }} } accept
+    tcp dport 9187 ip saddr { {{ ips('monitoring') }} } accept
 {% endif %}
 {% if 'redis' in group_names %}
 
     tcp dport 6379 ip saddr { {{ ips('front') }} } accept
+    tcp dport 9121 ip saddr { {{ ips('monitoring') }} } accept
 {% endif %}
   }
 
