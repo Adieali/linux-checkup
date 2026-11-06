@@ -1,0 +1,4 @@
+# Outils du lab, mêmes versions en local et en CI.
+ansible-core==2.19.15
+molecule==26.11.0
+molecule-plugins[docker]==26.11.0
