@@ -1,0 +1,32 @@
+rule_files:
+  - ../rules/reseau.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=2m, le chemin vers front1 passe par un tunnel : le gros ping échoue, le petit passe.
+  # front2 est arrêté : tout échoue, ce n'est pas une affaire de MTU.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="icmp", instance="front1"}'
+        values: '1x12'
+      - series: 'probe_success{job="icmp_mtu", instance="front1"}'
+        values: '1 1 0x10'
+      - series: 'probe_success{job="icmp", instance="front2"}'
+        values: '1 1 0x10'
+      - series: 'probe_success{job="icmp_mtu", instance="front2"}'
+        values: '1 1 0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PathMtuReduced
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: PathMtuReduced
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: icmp_mtu
+              instance: front1
+            exp_annotations:
+              summary: "un paquet de 1500 octets ne passe plus vers front1, les petits passent"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PathMtuReduced.md

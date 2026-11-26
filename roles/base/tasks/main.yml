@@ -1,8 +1,69 @@
 - name: Paquets du socle
   ansible.builtin.apt:
-    name: [nftables, openssh-server, curl, ca-certificates, less]
+    # dbus : le collecteur systemd de node_exporter interroge systemd par le bus.
+    name: [nftables, openssh-server, curl, ca-certificates, less, dbus, unbound]
     update_cache: true
     cache_valid_time: 3600
+
+- name: Cache DNS local
+  ansible.builtin.template:
+    src: unbound.conf.j2
+    dest: /etc/unbound/unbound.conf.d/checkup.conf
+    mode: "0644"
+    validate: /usr/sbin/unbound-checkconf %s
+  notify: Redémarrer unbound
+
+- name: unbound démarré
+  ansible.builtin.systemd_service:
+    name: unbound
+    state: started
+    enabled: true
+
+# Le cache doit répondre avant que resolv.conf ne pointe sur lui.
+- name: Appliquer la configuration d'unbound
+  ansible.builtin.meta: flush_handlers
+
+- name: Les programmes passent par le cache
+  ansible.builtin.copy:
+    dest: /etc/resolv.conf
+    content: |
+      # Écrit par Ansible (rôle base). Cache local : il se souvient d'un résolveur mort.
+      nameserver 127.0.0.1
+    mode: "0644"
+    # Dans un conteneur, Docker monte ce fichier : pas de remplacement par renommage possible.
+    unsafe_writes: true
+
+- name: Dossier des collecteurs maison
+  ansible.builtin.file:
+    path: /usr/local/lib/checkup/textfile
+    state: directory
+    mode: "0755"
+
+# Créé ici sans propriétaire ni droits imposés : le rôle node_exporter, qui passe après, les lui donne.
+- name: Dossier lu par node_exporter
+  ansible.builtin.file:
+    path: /var/lib/node_exporter
+    state: directory
+
+- name: Lanceur des métriques maison
+  ansible.builtin.copy:
+    src: checkup-textfile
+    dest: /usr/local/sbin/checkup-textfile
+    mode: "0755"
+
+- name: Collecteurs du socle
+  ansible.builtin.copy:
+    src: textfile/
+    dest: /usr/local/lib/checkup/textfile/
+    mode: "0755"
+
+- name: Unités des métriques maison
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    mode: "0644"
+  loop: [checkup-textfile.service, checkup-textfile.timer]
+  notify: Relancer les métriques maison
 
 - name: Dossier des surcharges de journald
   ansible.builtin.file:
@@ -44,4 +105,11 @@
     name: "{{ item }}"
     state: started
     enabled: true
-  loop: [nftables, ssh]
+    daemon_reload: true
+  loop: [nftables, ssh, checkup-textfile.timer]
+
+# Démarré par sa socket au boot ; après l'installation du paquet, il faut le lancer.
+- name: Bus système démarré
+  ansible.builtin.systemd_service:
+    name: dbus
+    state: started

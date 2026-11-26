@@ -1,0 +1,25 @@
+#!/bin/bash
+# Incident 04 : descripteurs ouverts de chaque service contre sa limite, lus sur les processus eux-mêmes
+# (/proc/<pid>/limits), pas dans limits.conf ni dans un shell. Pour chaque unité, le processus le plus près de sa limite.
+set -uo pipefail
+echo '# HELP checkup_unit_open_fds Descripteurs ouverts par le processus de l'\''unité le plus près de sa limite.'
+echo '# TYPE checkup_unit_open_fds gauge'
+echo '# HELP checkup_unit_fd_limit Limite de descripteurs (Max open files) de ce même processus.'
+echo '# TYPE checkup_unit_fd_limit gauge'
+for proc in /proc/[0-9]*; do
+  # Un processus peut disparaître pendant la lecture : on le saute.
+  cgroup=$(cat "$proc/cgroup" 2>/dev/null) || continue
+  unit=${cgroup##*/}
+  [[ $unit == *.service ]] || continue
+  fds=$(ls -U "$proc/fd" 2>/dev/null | wc -l)
+  limit=$(awk '/^Max open files/ { print $4 }' "$proc/limits" 2>/dev/null)
+  [[ -n $limit ]] && echo "$unit $fds $limit"
+done | awk '{
+  ratio = $2 / $3
+  if (!($1 in best) || ratio > best[$1]) { best[$1] = ratio; fds[$1] = $2; limit[$1] = $3 }
+} END {
+  for (u in best) {
+    printf "checkup_unit_open_fds{unit=\"%s\"} %d\n", u, fds[u]
+    printf "checkup_unit_fd_limit{unit=\"%s\"} %d\n", u, limit[u]
+  }
+}'

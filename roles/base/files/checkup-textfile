@@ -1,0 +1,20 @@
+#!/bin/bash
+# Lance chaque collecteur de /usr/local/lib/checkup/textfile et publie sa sortie
+# pour le collecteur textfile de node_exporter.
+# Écrit à côté puis renomme : node_exporter lit l'ancien fichier ou le nouveau, jamais un fichier à moitié écrit.
+set -u
+out=/var/lib/node_exporter
+rc=0
+for collector in /usr/local/lib/checkup/textfile/*; do
+  [[ -x $collector ]] || continue
+  name=${collector##*/}
+  if "$collector" > "$out/.$name.tmp"; then
+    mv "$out/.$name.tmp" "$out/$name.prom"
+  else
+    # L'ancien fichier reste en place : son âge déclenche TextfileStale.
+    echo "collecteur $name en échec" >&2
+    rm -f "$out/.$name.tmp"
+    rc=1
+  fi
+done
+exit $rc

@@ -1,0 +1,35 @@
+rule_files:
+  - ../rules/systeme.yml
+
+evaluation_interval: 1m
+
+tests:
+  # L'export bute sur son plafond entre t=11m et t=13m, puis se termine. La tranche de la base n'y touche jamais.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_cgroup_memory_events_total{job="node", instance="db1:9100", cgroup="export-nuit.service", event="max"}'
+        values: '0x10 3 8 15 15x20'
+      - series: 'checkup_cgroup_memory_events_total{job="node", instance="db1:9100", cgroup="export-nuit.service", event="oom_kill"}'
+        values: '0x33'
+      - series: 'checkup_cgroup_memory_events_total{job="node", instance="db1:9100", cgroup="base.slice", event="max"}'
+        values: '0x33'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: CgroupMemoryMaxHit
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: CgroupMemoryMaxHit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: db1:9100
+              cgroup: export-nuit.service
+              event: max
+            exp_annotations:
+              summary: "export-nuit.service sur db1:9100 a buté sur son plafond mémoire (max)"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/CgroupMemoryMaxHit.md
+      # Dix minutes sans nouvel événement : l'alerte retombe.
+      - eval_time: 30m
+        alertname: CgroupMemoryMaxHit
+        exp_alerts: []

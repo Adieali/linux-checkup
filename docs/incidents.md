@@ -1,0 +1,13 @@
+# Les incidents de linux-doctor, et ce que la plateforme en fait
+
+Chaque ligne part d'un scénario de [linux-doctor](https://github.com/Adieali/linux-doctor). La colonne réglages dit ce que le playbook pose pour que l'incident arrive moins ; Molecule les contrôle sur les machines (`molecule/default/verify.yml`). La colonne alertes dit ce qui l'aurait annoncé ; chaque alerte a son test promtool (`prometheus/tests/<scénario>.yml`) et son runbook.
+
+| # | Scénario | Réglages | Alertes |
+|---|---|---|---|
+| 02 | [Chaque rotation de logs remplit un peu plus le disque](https://github.com/Adieali/linux-doctor/tree/main/scenarios/02-chaque-rotation-remplit-le-disque) | Journal du service de démo en `StandardOutput=append:`, tourné par `copytruncate` ([unité](../roles/front/files/demo.service)) ; Molecule lit `O_APPEND` dans `/proc/<pid>/fdinfo` | [LogFileSparse](../runbooks/LogFileSparse.md) |
+| 03 | [Certaines requêtes prennent 5 secondes pile](https://github.com/Adieali/linux-doctor/tree/main/scenarios/03-cinq-secondes-pile) | Cache DNS local unbound sur chaque serveur, `resolv.conf` ne pointe que vers lui ([configuration](../roles/base/templates/unbound.conf.j2)) | [DnsResolverDown](../runbooks/DnsResolverDown.md), un par résolveur |
+| 04 | [limits.conf a été augmenté, l'appli plafonne toujours](https://github.com/Adieali/linux-doctor/tree/main/scenarios/04-plafonne-malgre-limits-conf) | `LimitNOFILE=` et `TasksMax=` dans l'unité du service ([unité](../roles/front/files/demo.service)) ; Molecule les lit dans `/proc/<pid>/limits` | [ProcessFdNearLimit](../runbooks/ProcessFdNearLimit.md), [UnitTasksNearLimit](../runbooks/UnitTasksNearLimit.md), [TcpCloseWaitStuck](../runbooks/TcpCloseWaitStuck.md) |
+| 06 | [« Cannot assign requested address » aux heures de pointe](https://github.com/Adieali/linux-doctor/tree/main/scenarios/06-cannot-assign-aux-heures-de-pointe) | `keepalive` de nginx vers le service ([configuration](../roles/front/files/demo-nginx.conf)) ; Molecule vérifie qu'aucune connexion ne reste en `TIME_WAIT` après 50 requêtes | [EphemeralPortsNearExhaustion](../runbooks/EphemeralPortsNearExhaustion.md) |
+| 07 | [Les gros transferts se figent, les petits passent](https://github.com/Adieali/linux-doctor/tree/main/scenarios/07-les-gros-transferts-se-figent) | Le pare-feu laisse passer l'ICMP dont dépend la découverte du MTU ([nftables](../roles/base/templates/nftables.conf.j2)) | [PathMtuReduced](../runbooks/PathMtuReduced.md) |
+
+Deux alertes surveillent la supervision elle-même : [ScrapeTargetDown](../runbooks/ScrapeTargetDown.md) et [TextfileStale](../runbooks/TextfileStale.md).

@@ -1,6 +1,6 @@
 - name: Paquets du front
   ansible.builtin.apt:
-    name: [haproxy, keepalived, nginx]
+    name: [haproxy, keepalived, nginx, logrotate]
     update_cache: true
     cache_valid_time: 3600
 
@@ -18,6 +18,28 @@
   loop:
     - { name: index.html, content: "linux-checkup, servi par {{ inventory_hostname }}" }
     - { name: health, content: ok }
+
+- name: Dossier du journal du service de démo
+  ansible.builtin.file:
+    path: /var/log/demo
+    state: directory
+    mode: "0755"
+
+- name: Rotation du journal du service de démo
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/demo
+    content: |
+      # Le service ne sait pas rouvrir son journal : copie puis troncature.
+      /var/log/demo/demo.log {
+          daily
+          rotate 14
+          compress
+          delaycompress
+          missingok
+          notifempty
+          copytruncate
+      }
+    mode: "0644"
 
 - name: Unité du service de démo
   ansible.builtin.copy:

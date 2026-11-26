@@ -1,0 +1,12 @@
+[Unit]
+Description=Métriques maison pour node_exporter (collecteur textfile)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/checkup-textfile
+# Lit /proc, /sys et /var/log ; n'écrit que dans le dossier lu par node_exporter.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/node_exporter
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

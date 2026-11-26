@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# Cache DNS local (incident 03). La bibliothèque C reprend la liste de resolv.conf à chaque requête,
+# et attend 5 secondes sur un résolveur mort avant de passer au suivant. unbound, lui, s'en souvient.
+server:
+    interface: 127.0.0.1
+    access-control: 127.0.0.0/8 allow
+    # Les résolveurs de la plateforme peuvent être des adresses locales (le DNS de Docker dans le lab).
+    do-not-query-localhost: no
+    # Pas de validation DNSSEC ici : c'est le travail des résolveurs de la plateforme, qui voient les vraies signatures.
+    module-config: "iterator"
+
+forward-zone:
+    name: "."
+{% for resolver in dns_resolvers %}
+    forward-addr: {{ resolver }}
+{% endfor %}

@@ -5,6 +5,17 @@ Description=Service de démo derrière nginx
 DynamicUser=yes
 ExecStart=/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1 --directory /srv/demo --protocol HTTP/1.1
 Restart=on-failure
+RestartSec=2s
+
+# Journal tourné par copytruncate : le fichier doit être ouvert en mode ajout (append:, jamais file:),
+# sinon le service écrit à son ancienne position après chaque troncature et le fichier devient creux (incident 02).
+StandardOutput=append:/var/log/demo/demo.log
+StandardError=inherit
+
+# Les limites du service vivent dans son unité, pas dans limits.conf (incident 04).
+# Un thread par requête : TasksMax borne le nombre de requêtes servies en même temps.
+LimitNOFILE=65535
+TasksMax=512
 
 [Install]
 WantedBy=multi-user.target

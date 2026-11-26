@@ -2,11 +2,60 @@
   hosts: all
   gather_facts: false
   tasks:
-    - name: Entrées refusées par défaut
+    - name: Entrées refusées par défaut, sauf l'ICMP dont dépend la découverte du MTU (incident 07)
       ansible.builtin.command: nft list chain inet checkup input
       register: input
       changed_when: false
-      failed_when: "'policy drop' not in input.stdout"
+      failed_when: >-
+        'policy drop' not in input.stdout
+        or 'destination-unreachable' not in input.stdout
+        or 'packet-too-big' not in input.stdout
+
+- name: Cache DNS local (incident 03)
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: resolv.conf ne connaît que le cache
+      ansible.builtin.command: grep '^nameserver' /etc/resolv.conf
+      register: nameservers
+      changed_when: false
+      failed_when: nameservers.stdout_lines != ['nameserver 127.0.0.1']
+
+    # Un autre serveur que soi : son propre nom est dans /etc/hosts et ne prouverait rien.
+    - name: Un nom de la plateforme se résout à travers le cache
+      ansible.builtin.command: getent ahostsv4 {{ groups['all'] | difference([inventory_hostname]) | first }}
+      changed_when: false
+
+- name: Service de démo
+  hosts: front
+  gather_facts: false
+  tasks:
+    - name: Limites lues sur le processus lui-même (incident 04)
+      ansible.builtin.shell: |
+        pid=$(systemctl show -p MainPID --value demo)
+        awk '/^Max open files/ { print $4 }' /proc/$pid/limits
+        systemctl show -p TasksMax --value demo
+      register: limits
+      changed_when: false
+      failed_when: limits.stdout_lines != ['65535', '512']
+
+    - name: Journal ouvert en mode ajout, O_APPEND (incident 02)
+      ansible.builtin.shell: |
+        pid=$(systemctl show -p MainPID --value demo)
+        flags=$(awk '/^flags/ { print $2 }' /proc/$pid/fdinfo/1)
+        echo $(( flags & 02000 ))   # octal, comme le zéro en tête de fdinfo
+      register: append
+      changed_when: false
+      failed_when: append.stdout | int == 0
+
+    # Sans keepalive, chaque requête laisserait une connexion en TIME_WAIT vers le service (incident 06).
+    - name: nginx réutilise ses connexions vers le service
+      ansible.builtin.shell: |
+        for _ in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:8000/; done
+        ss -tanH state time-wait '( sport = :8080 or dport = :8080 )' | wc -l
+      register: time_wait
+      changed_when: false
+      failed_when: time_wait.stdout | int > 5
 
 - name: La VIP est sur un seul front
   hosts: front
@@ -105,8 +154,11 @@
   hosts: monitoring
   gather_facts: false
   vars:
-    # node partout, postgres sur chaque base, redis, plus Prometheus et Alertmanager eux-mêmes.
-    expected_targets: "{{ groups['all'] | length + groups['db'] | length + groups['redis'] | length + 2 }}"
+    expected_targets: "{{ prometheus_scrape_configs | map(attribute='static_configs') | flatten | map(attribute='targets') | flatten | length }}"
+    repo_alerts: >-
+      {{ query('file', *query('fileglob', playbook_dir ~ '/../../prometheus/rules/*.yml'))
+         | map('from_yaml') | map(attribute='groups') | flatten
+         | map(attribute='rules') | flatten | map(attribute='alert') | list }}
   tasks:
     - name: Prometheus lit toutes ses cibles
       ansible.builtin.uri:
@@ -119,12 +171,46 @@
       retries: 20
       delay: 3
 
-    - name: Les règles du dépôt sont chargées
+    - name: Toutes les règles du dépôt sont chargées
       ansible.builtin.uri:
         url: http://localhost:9090/api/v1/rules
         return_content: true
       register: rules
-      failed_when: "'ScrapeTargetDown' not in rules.content"
+      vars:
+        loaded: "{{ rules.json.data.groups | map(attribute='rules') | flatten | map(attribute='name') | list }}"
+      failed_when: repo_alerts | difference(loaded) | length > 0
+
+    - name: Toutes les sondes réussissent (DNS, ICMP, ICMP en 1500 octets)
+      ansible.builtin.uri:
+        url: http://localhost:9090/api/v1/query?query=probe_success
+        return_content: true
+      register: probes
+      until: >-
+        probes.json.data.result | length > 0
+        and probes.json.data.result | map(attribute='value') | map('last') | reject('eq', '1') | list | length == 0
+      retries: 20
+      delay: 3
+
+    # Un collecteur en échec ne fait pas tomber la cible : up reste à 1, et ses alertes se taisent.
+    - name: Les collecteurs de node_exporter dont dépendent les alertes fonctionnent
+      ansible.builtin.uri:
+        url: http://localhost:9090/api/v1/query?query=node_scrape_collector_success{collector=~"systemd|tcpstat|textfile"}
+        return_content: true
+      register: collectors
+      until: >-
+        collectors.json.data.result | length == 3 * groups['all'] | length
+        and collectors.json.data.result | map(attribute='value') | map('last') | reject('eq', '1') | list | length == 0
+      retries: 20
+      delay: 3
+
+    - name: Chaque serveur publie ses métriques maison
+      ansible.builtin.uri:
+        url: http://localhost:9090/api/v1/query?query=checkup_ephemeral_ports
+        return_content: true
+      register: textfile
+      until: textfile.json.data.result | length == groups['all'] | length
+      retries: 20
+      delay: 3
 
     - name: Prometheus envoie ses alertes à Alertmanager
       ansible.builtin.uri:
@@ -133,9 +219,12 @@
       register: alertmanagers
       failed_when: alertmanagers.json.data.activeAlertmanagers | length != 1
 
-    - name: Aucune alerte active sur une plateforme saine
+    # « firing » seulement : une alerte en attente (pending) peut dépendre de l'hôte du lab, comme son disque.
+    - name: Aucune alerte déclenchée sur une plateforme saine
       ansible.builtin.uri:
         url: http://localhost:9090/api/v1/alerts
         return_content: true
       register: alerts
-      failed_when: alerts.json.data.alerts | rejectattr('state', 'eq', 'inactive') | list | length > 0
+      vars:
+        firing: "{{ alerts.json.data.alerts | selectattr('state', 'eq', 'firing') | map(attribute='labels') | list }}"
+      failed_when: firing | length > 0

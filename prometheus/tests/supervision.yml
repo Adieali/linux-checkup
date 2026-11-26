@@ -26,3 +26,30 @@ tests:
             exp_annotations:
               summary: "node ne répond plus sur db1:9100"
               runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/ScrapeTargetDown.md
+
+  # Le collecteur de db1 cesse de réécrire son fichier à t=3m. Sur db2, il le réécrit chaque minute.
+  - interval: 1m
+    input_series:
+      - series: 'node_textfile_mtime_seconds{job="node", instance="db1:9100", file="/var/lib/node_exporter/unit-fds.prom"}'
+        values: '0+60x3 180x10'
+      - series: 'node_textfile_mtime_seconds{job="node", instance="db2:9100", file="/var/lib/node_exporter/unit-fds.prom"}'
+        values: '0+60x13'
+      - series: 'node_textfile_scrape_error{job="node", instance="db1:9100"}'
+        values: '0x13'
+      - series: 'node_textfile_scrape_error{job="node", instance="db2:9100"}'
+        values: '0x13'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: TextfileStale
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: TextfileStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: db1:9100
+              file: /var/lib/node_exporter/unit-fds.prom
+            exp_annotations:
+              summary: "métriques maison périmées ou illisibles sur db1:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/TextfileStale.md

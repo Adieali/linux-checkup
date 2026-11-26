@@ -1,0 +1,14 @@
+#!/bin/bash
+# Incident 06 : chaque connexion vers une même destination (adresse et port) prend un port source,
+# TIME_WAIT compris. Au-delà de la plage éphémère, connect() échoue : « Cannot assign requested address ».
+# Seules les destinations à plus de 100 sockets sont publiées : côté serveur, chaque client ne compte que pour un.
+set -euo pipefail
+read -r low high < /proc/sys/net/ipv4/ip_local_port_range
+echo '# HELP checkup_ephemeral_ports Ports sources disponibles par destination (ip_local_port_range).'
+echo '# TYPE checkup_ephemeral_ports gauge'
+echo "checkup_ephemeral_ports $((high - low + 1))"
+echo '# HELP checkup_tcp_sockets_by_destination Sockets TCP vers une même destination, tous états sauf LISTEN.'
+echo '# TYPE checkup_tcp_sockets_by_destination gauge'
+ss -tanH | awk '$1 != "LISTEN" { n[$5]++ } END {
+  for (d in n) if (n[d] >= 100) printf "checkup_tcp_sockets_by_destination{destination=\"%s\"} %d\n", d, n[d]
+}'

@@ -24,6 +24,60 @@ prometheus_scrape_configs:
   - job_name: redis
     static_configs:
       - targets: "{{ groups['redis'] | product([':9121']) | map('join') }}"
+  # Chaque résolveur interrogé directement, pas à travers un cache : un résolveur mort ne se voit pas
+  # côté applications, le suivant finit par répondre (incident 03).
+  - job_name: dns
+    metrics_path: /probe
+    params: {module: [dns]}
+    static_configs:
+      - targets: "{{ dns_resolvers }}"
+    relabel_configs: &blackbox
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: localhost:9115
+  - job_name: icmp
+    metrics_path: /probe
+    params: {module: [icmp]}
+    static_configs:
+      - targets: "{{ groups['all'] }}"
+    relabel_configs: *blackbox
+  # Le même ping en 1500 octets non fragmentables (incident 07).
+  - job_name: icmp_mtu
+    metrics_path: /probe
+    params: {module: [icmp_mtu]}
+    static_configs:
+      - targets: "{{ groups['all'] }}"
+    relabel_configs: *blackbox
+
+# Sondes lancées par Prometheus sur la même machine : rien à ouvrir dans le pare-feu.
+blackbox_exporter_web_listen_address: 127.0.0.1:9115
+blackbox_exporter_configuration_modules:
+  dns:
+    prober: dns
+    timeout: 2s
+    dns:
+      query_name: "{{ groups['db_primary'][0] }}"
+      query_type: A
+      valid_rcodes: [NOERROR]
+  icmp:
+    prober: icmp
+    timeout: 2s
+    icmp:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+  # 1472 octets de données, plus 28 d'en-têtes : 1500. Échoue dès qu'un lien du chemin a un MTU plus petit
+  # (tunnel, VPN), alors que les petits échanges passent encore.
+  icmp_mtu:
+    prober: icmp
+    timeout: 2s
+    icmp:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      dont_fragment: true
+      payload_size: 1472
 
 # Les alertes se lisent dans l'interface d'Alertmanager ; aucun envoi dans le lab.
 alertmanager_template_files: []

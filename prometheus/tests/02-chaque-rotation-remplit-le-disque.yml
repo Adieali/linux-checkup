@@ -1,0 +1,28 @@
+rule_files:
+  - ../rules/systeme.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À la rotation de t=5m, demo.log gagne 40 Mio de trous. dpkg.log, écrit en mode ajout, n'en a jamais.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_logfile_sparse_bytes{job="node", instance="front1:9100", path="/var/log/demo/demo.log"}'
+        values: '0x4 41943040x30'
+      - series: 'checkup_logfile_sparse_bytes{job="node", instance="front1:9100", path="/var/log/dpkg.log"}'
+        values: '0x35'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LogFileSparse
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: LogFileSparse
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: front1:9100
+              path: /var/log/demo/demo.log
+            exp_annotations:
+              summary: "/var/log/demo/demo.log sur front1:9100 a 40Mio de trous"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/LogFileSparse.md

@@ -1,0 +1,13 @@
+#!/bin/bash
+# Incident 05 : sur une machine avec systemd, la limite mémoire atteinte est souvent celle d'une tranche ou d'une unité,
+# pas celle de la machine. « max » compte les fois où le cgroup a buté sur son plafond : il grimpe avant un oom_kill.
+# memory.events.local et pas memory.events : ce dernier remonte aussi les événements des cgroups enfants.
+set -euo pipefail
+echo '# HELP checkup_cgroup_memory_events_total Événements mémoire du cgroup lui-même (memory.events.local).'
+echo '# TYPE checkup_cgroup_memory_events_total counter'
+find /sys/fs/cgroup -name memory.events.local -regex '.*\.\(slice\|service\)/memory.events.local' | while read -r file; do
+  cgroup=${file%/*}
+  awk -v cgroup="${cgroup##*/}" '$1 == "max" || $1 == "oom_kill" {
+    printf "checkup_cgroup_memory_events_total{cgroup=\"%s\",event=\"%s\"} %s\n", cgroup, $1, $2
+  }' "$file"
+done

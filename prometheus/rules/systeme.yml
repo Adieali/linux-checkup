@@ -1,0 +1,41 @@
+groups:
+  - name: systeme
+    rules:
+      # Incident 02. Un journal n'a jamais de trous : écrit sans O_APPEND, il en gagne un à chaque copytruncate.
+      - alert: LogFileSparse
+        expr: checkup_logfile_sparse_bytes > 16 * 1024 * 1024
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.path }} sur {{ $labels.instance }} a {{ $value | humanize1024 }}o de trous"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/LogFileSparse.md
+
+      # Incident 04. « Too many open files » arrive à 100 % ; une courbe qui monte sans redescendre est une fuite.
+      - alert: ProcessFdNearLimit
+        expr: checkup_unit_open_fds / checkup_unit_fd_limit > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.unit }} sur {{ $labels.instance }} utilise {{ $value | humanizePercentage }} de ses descripteurs"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/ProcessFdNearLimit.md
+
+      # Incident 04. Un thread par requête : à TasksMax, « can't start new thread ».
+      - alert: UnitTasksNearLimit
+        expr: node_systemd_unit_tasks_current / node_systemd_unit_tasks_max > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.name }} sur {{ $labels.instance }} utilise {{ $value | humanizePercentage }} de son TasksMax"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/UnitTasksNearLimit.md
+
+      # Incident 05. « max » grimpe avant l'oom_kill ; « oom_kill » dit qu'un processus est déjà tombé.
+      - alert: CgroupMemoryMaxHit
+        expr: increase(checkup_cgroup_memory_events_total[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.cgroup }} sur {{ $labels.instance }} a buté sur son plafond mémoire ({{ $labels.event }})"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/CgroupMemoryMaxHit.md

@@ -1,0 +1,11 @@
+#!/bin/bash
+# Incident 02 : un journal écrit sans O_APPEND, puis vidé par copytruncate, devient creux.
+# Taille apparente moins blocs réellement occupés, pour chaque *.log de /var/log.
+set -euo pipefail
+echo '# HELP checkup_logfile_sparse_bytes Taille apparente du journal qui n'\''occupe aucun bloc (trous).'
+echo '# TYPE checkup_logfile_sparse_bytes gauge'
+find /var/log -xdev -type f -name '*.log' -printf '%s %b %p\n' | awk '{
+  gap = $1 - $2 * 512
+  path = $0; sub(/^[0-9]+ [0-9]+ /, "", path); gsub(/\\/, "\\\\", path); gsub(/"/, "\\\"", path)
+  printf "checkup_logfile_sparse_bytes{path=\"%s\"} %d\n", path, (gap > 0 ? gap : 0)
+}'

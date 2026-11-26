@@ -67,5 +67,6 @@
 - name: Supervision
   hosts: monitoring
   roles:
+    - prometheus.prometheus.blackbox_exporter
     - prometheus.prometheus.alertmanager
     - prometheus.prometheus.prometheus

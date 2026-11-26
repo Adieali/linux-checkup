@@ -1,0 +1,30 @@
+rule_files:
+  - ../rules/reseau.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Pointe à t=5m : nginx ouvre une connexion par requête vers le catalogue. Vers le service local, il les réutilise.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_ephemeral_ports{job="node", instance="front1:9100"}'
+        values: '28232x15'
+      - series: 'checkup_tcp_sockets_by_destination{job="node", instance="front1:9100", destination="10.30.0.60:8080"}'
+        values: '200x4 20000x10'
+      - series: 'checkup_tcp_sockets_by_destination{job="node", instance="front1:9100", destination="127.0.0.1:8080"}'
+        values: '150x15'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: EphemeralPortsNearExhaustion
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: EphemeralPortsNearExhaustion
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: front1:9100
+              destination: 10.30.0.60:8080
+            exp_annotations:
+              summary: "front1:9100 occupe 70.84% de ses ports sources vers 10.30.0.60:8080"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/EphemeralPortsNearExhaustion.md

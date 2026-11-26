@@ -1,0 +1,78 @@
+rule_files:
+  - ../rules/systeme.yml
+  - ../rules/reseau.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, demo.service s'approche de ses deux limites. nginx reste loin des siennes.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_unit_open_fds{job="node", instance="front1:9100", unit="demo.service"}'
+        values: '100x4 60000x20'
+      - series: 'checkup_unit_fd_limit{job="node", instance="front1:9100", unit="demo.service"}'
+        values: '65535x25'
+      - series: 'checkup_unit_open_fds{job="node", instance="front1:9100", unit="nginx.service"}'
+        values: '30x25'
+      - series: 'checkup_unit_fd_limit{job="node", instance="front1:9100", unit="nginx.service"}'
+        values: '1024x25'
+      - series: 'node_systemd_unit_tasks_current{job="node", instance="front1:9100", name="demo.service"}'
+        values: '10x4 450x20'
+      - series: 'node_systemd_unit_tasks_max{job="node", instance="front1:9100", name="demo.service"}'
+        values: '512x25'
+      - series: 'node_systemd_unit_tasks_current{job="node", instance="front1:9100", name="nginx.service"}'
+        values: '3x25'
+      - series: 'node_systemd_unit_tasks_max{job="node", instance="front1:9100", name="nginx.service"}'
+        values: '512x25'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: ProcessFdNearLimit
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ProcessFdNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: front1:9100
+              unit: demo.service
+            exp_annotations:
+              summary: "demo.service sur front1:9100 utilise 91.55% de ses descripteurs"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/ProcessFdNearLimit.md
+      - eval_time: 8m
+        alertname: UnitTasksNearLimit
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: UnitTasksNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: front1:9100
+              name: demo.service
+            exp_annotations:
+              summary: "demo.service sur front1:9100 utilise 87.89% de son TasksMax"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/UnitTasksNearLimit.md
+
+  # front1 accumule des CLOSE_WAIT qui ne redescendent plus. Sur front2, des pics qui retombent aussitôt.
+  - interval: 1m
+    input_series:
+      - series: 'node_tcp_connection_states{job="node", instance="front1:9100", state="close_wait"}'
+        values: '0x4 25+1x30'
+      - series: 'node_tcp_connection_states{job="node", instance="front2:9100", state="close_wait"}'
+        values: '0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TcpCloseWaitStuck
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: TcpCloseWaitStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: front1:9100
+              state: close_wait
+            exp_annotations:
+              summary: "au moins 31 connexions en CLOSE_WAIT depuis 15 minutes sur front1:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/TcpCloseWaitStuck.md

@@ -1,0 +1,27 @@
+rule_files:
+  - ../rules/reseau.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Le premier résolveur meurt à t=2m, le second répond toujours.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="dns", instance="10.0.0.2"}'
+        values: '1 1 0x10'
+      - series: 'probe_success{job="dns", instance="10.0.0.3"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DnsResolverDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: DnsResolverDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: dns
+              instance: 10.0.0.2
+            exp_annotations:
+              summary: "le résolveur DNS 10.0.0.2 ne répond plus"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/DnsResolverDown.md

@@ -9,3 +9,13 @@ groups:
         annotations:
           summary: "{{ $labels.job }} ne répond plus sur {{ $labels.instance }}"
           runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/ScrapeTargetDown.md
+
+      # Les métriques maison sont réécrites chaque minute. Un fichier qui vieillit, c'est un collecteur en échec,
+      # et toutes les alertes qui en dépendent se taisent.
+      - alert: TextfileStale
+        expr: time() - node_textfile_mtime_seconds > 300 or node_textfile_scrape_error == 1
+        labels:
+          severity: warning
+        annotations:
+          summary: "métriques maison périmées ou illisibles sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/TextfileStale.md

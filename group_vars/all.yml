@@ -8,3 +8,16 @@ redis_password: "{{ lookup('ansible.builtin.password', credentials_dir ~ '/redis
 
 front_vip: 172.30.0.200
 postgresql_version: 17
+
+# Résolveurs de la plateforme, derrière le cache local de chaque serveur. Dans le lab, le DNS embarqué de Docker.
+dns_resolvers: [127.0.0.11]
+
+node_exporter_enabled_collectors:
+  - systemd
+  # Tâches de chaque unité contre son TasksMax (incident 04). Drapeau booléen : node_exporter refuse
+  # « =true », et le rôle ne sait écrire que --collector.<nom>, d'où cette forme.
+  - systemd.enable-task-metrics
+  # Connexions TCP par état, dont CLOSE_WAIT (incident 04).
+  - tcpstat
+  - textfile:
+      directory: "{{ node_exporter_textfile_dir }}"
