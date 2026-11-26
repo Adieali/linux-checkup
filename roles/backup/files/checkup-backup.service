@@ -1,0 +1,16 @@
+[Unit]
+Description=Sauvegarde complète de la base (pg_basebackup)
+# Incident 01 : le disque est déclaré dans fstab, systemd le monte avant le job ; s'il n'y arrive pas,
+# le job échoue au lieu d'écrire sous le point de montage.
+RequiresMountsFor=/srv/backup
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/local/sbin/checkup-backup
+# Incident 05 : un batch a son propre plafond mémoire, et il n'est pas protégé de l'OOM killer.
+MemoryMax=256M
+ProtectSystem=strict
+ReadWritePaths=/srv/backup
+PrivateTmp=yes
+NoNewPrivileges=yes

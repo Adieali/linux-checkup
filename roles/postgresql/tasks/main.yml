@@ -25,6 +25,31 @@
     mode: "0640"
   notify: Recharger PostgreSQL
 
+- name: Dossier des surcharges de l'unité
+  ansible.builtin.file:
+    path: /etc/systemd/system/postgresql@.service.d
+    state: directory
+    mode: "0755"
+
+# Incident 05 : la victime de l'OOM killer doit être ce qui se relance sans dommage, jamais la base.
+# Le postmaster est protégé ; ses processus fils repassent à 0 (recommandation de la documentation PostgreSQL).
+- name: La base protégée de l'OOM killer et de la récupération mémoire
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/postgresql@.service.d/checkup.conf
+    content: |
+      [Service]
+      OOMScoreAdjust=-900
+      Environment=PG_OOM_ADJUST_FILE=/proc/self/oom_score_adj PG_OOM_ADJUST_VALUE=0
+      MemoryLow={{ postgresql_memory_low }}
+    mode: "0644"
+  notify: Redémarrer PostgreSQL
+
+- name: Métriques que postgres_exporter ne donne pas
+  ansible.builtin.template:
+    src: textfile-postgresql.j2
+    dest: /usr/local/lib/checkup/textfile/postgresql
+    mode: "0755"
+
 - name: Primaire ou réplique
   ansible.builtin.include_tasks:
     file: "{{ 'primary' if inventory_hostname == postgresql_primary else 'replica' }}.yml"

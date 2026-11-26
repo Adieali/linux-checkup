@@ -1,2 +1,12 @@
 # {{ ansible_managed }}
 listen_addresses = '*'
+
+# Incident 08 : sans plafond, le slot d'une réplique arrêtée retient les WAL jusqu'à remplir pg_wal.
+# Au-delà du plafond, le slot est invalidé et la réplique devra être reconstruite, mais la base reste debout.
+max_slot_wal_keep_size = '{{ postgresql_max_slot_wal_keep_size }}'
+
+# Incident 09 : une session restée ouverte en transaction garde ses verrous, et tout ce qui les attend.
+idle_in_transaction_session_timeout = '15min'
+
+# Incident 12 : l'heure exacte de chaque modification, ce qui rend possible une restauration à l'instant près.
+log_statement = 'mod'

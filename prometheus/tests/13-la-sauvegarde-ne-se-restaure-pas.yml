@@ -1,0 +1,25 @@
+rule_files:
+  - ../rules/sauvegardes.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Le dernier exercice de restauration réussi date de t=0 ; ceux des semaines suivantes échouent.
+  - interval: 5m
+    input_series:
+      - series: 'checkup_restore_test_last_success_timestamp_seconds{job="node", instance="mon:9100"}'
+        values: '0x2600'
+    alert_rule_test:
+      - eval_time: 7d
+        alertname: BackupRestoreTestStale
+        exp_alerts: []
+      - eval_time: 9d
+        alertname: BackupRestoreTestStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: mon:9100
+            exp_annotations:
+              summary: "aucun exercice de restauration réussi depuis 9d 0h 0m 0s sur mon:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/BackupRestoreTestStale.md

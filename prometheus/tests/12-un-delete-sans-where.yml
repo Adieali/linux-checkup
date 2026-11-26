@@ -1,0 +1,30 @@
+rule_files:
+  - ../rules/postgresql.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, l'archivage continu des WAL s'arrête sur mon : une restauration à l'instant précis n'est plus possible
+  # au-delà de ce moment. La réplique, elle, lit toujours son slot.
+  - interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_slot_is_active{job="postgres", instance="db1:9187", slot_name="mon", slot_type="physical"}'
+        values: '1x4 0x30'
+      - series: 'pg_replication_slots_slot_is_active{job="postgres", instance="db1:9187", slot_name="db2", slot_type="physical"}'
+        values: '1x35'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PostgresReplicationSlotInactive
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: PostgresReplicationSlotInactive
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: postgres
+              instance: db1:9187
+              slot_name: mon
+              slot_type: physical
+            exp_annotations:
+              summary: "le slot mon sur db1:9187 n'a plus de lecteur et retient les WAL"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresReplicationSlotInactive.md

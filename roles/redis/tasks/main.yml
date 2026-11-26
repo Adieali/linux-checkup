@@ -19,6 +19,24 @@
     line: include /etc/redis/checkup.conf
   notify: Redémarrer Redis
 
+- name: Dossier des surcharges de l'unité
+  ansible.builtin.file:
+    path: /etc/systemd/system/redis-server.service.d
+    state: directory
+    mode: "0755"
+
+# OOMPolicy=continue : si l'OOM killer tue le fork d'une sauvegarde, systemd n'arrête pas tout Redis avec lui.
+- name: Budget mémoire de Redis
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/redis-server.service.d/checkup.conf
+    content: |
+      [Service]
+      MemoryMax={{ redis_memory_max }}
+      MemorySwapMax=0
+      OOMPolicy=continue
+    mode: "0644"
+  notify: Redémarrer Redis
+
 - name: Redis démarré
   ansible.builtin.systemd_service:
     name: redis-server

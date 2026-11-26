@@ -1,0 +1,58 @@
+rule_files:
+  - ../rules/postgresql.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, le worker factures garde ses connexions ouvertes et s'approche de son plafond. Le site reste à 6 sur 20.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_postgres_role_connections{job="node", instance="db1:9100", role="factures"}'
+        values: '2x4 14x20'
+      - series: 'checkup_postgres_role_connection_limit{job="node", instance="db1:9100", role="factures"}'
+        values: '15x25'
+      - series: 'checkup_postgres_role_connections{job="node", instance="db1:9100", role="app"}'
+        values: '6x25'
+      - series: 'checkup_postgres_role_connection_limit{job="node", instance="db1:9100", role="app"}'
+        values: '20x25'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: PostgresConnectionsNearLimit
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PostgresConnectionsNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              limit: role
+              job: node
+              instance: db1:9100
+              role: factures
+            exp_annotations:
+              summary: "le rôle factures utilise 93.33% de ses connexions sur db1:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresConnectionsNearLimit.md
+
+  # Sans plafond par rôle : les sessions inactives d'un worker mangent max_connections (40).
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_activity_count{job="postgres", instance="db1:9187", datname="boutique", state="idle"}'
+        values: '5x4 30x20'
+      - series: 'pg_stat_activity_count{job="postgres", instance="db1:9187", datname="boutique", state="active"}'
+        values: '4x25'
+      - series: 'pg_settings_max_connections{job="postgres", instance="db1:9187"}'
+        values: '40x25'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PostgresConnectionsNearLimit
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PostgresConnectionsNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              limit: max_connections
+              job: postgres
+              instance: db1:9187
+            exp_annotations:
+              summary: "db1:9187 utilise 85% de max_connections"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresConnectionsNearLimit.md

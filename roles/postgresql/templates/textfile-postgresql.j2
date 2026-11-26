@@ -1,0 +1,35 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Ce que postgres_exporter ne donne pas, lu sous le rôle de supervision (peer, pg_monitor, sans mot de passe).
+set -euo pipefail
+sql() { setpriv --reuid=postgres-exp --regid=postgres-exp --clear-groups psql -X -At -F ' ' -d postgres -c "$1"; }
+
+# Incident 10 : connexions de chaque rôle plafonné, contre son CONNECTION LIMIT.
+echo '# HELP checkup_postgres_role_connections Connexions ouvertes par le rôle.'
+echo '# TYPE checkup_postgres_role_connections gauge'
+echo '# HELP checkup_postgres_role_connection_limit CONNECTION LIMIT du rôle.'
+echo '# TYPE checkup_postgres_role_connection_limit gauge'
+sql "select r.rolname, r.rolconnlimit, count(a.pid) from pg_roles r
+     left join pg_stat_activity a on a.usename = r.rolname
+     where r.rolconnlimit >= 0 group by 1, 2 order by 1" |
+  while read -r role limit count; do
+    echo "checkup_postgres_role_connections{role=\"$role\"} $count"
+    echo "checkup_postgres_role_connection_limit{role=\"$role\"} $limit"
+  done
+
+# Incident 11 : un rejeu en pause garde la connexion au primaire. Seul pg_get_wal_replay_pause_state() le dit.
+echo '# HELP checkup_postgres_replay_paused 1 si le rejeu des WAL est en pause (ou en passe de l'\''être).'
+echo '# TYPE checkup_postgres_replay_paused gauge'
+# CASE s'arrête à la première condition vraie : la fonction n'est pas appelée sur le primaire, où elle échoue.
+echo "checkup_postgres_replay_paused $(sql "select case when not pg_is_in_recovery() then 0
+                                                    when pg_get_wal_replay_pause_state() <> 'not paused' then 1
+                                                    else 0 end")"
+
+# Incident 08 : le volume de pg_wal, quel que soit l'endroit où il est monté. À 100 %, la base s'arrête.
+read -r size avail < <(df -B1 --output=size,avail {{ postgresql_data_dir }}/pg_wal | tail -1)
+echo '# HELP checkup_postgres_wal_filesystem_size_bytes Taille du système de fichiers de pg_wal.'
+echo '# TYPE checkup_postgres_wal_filesystem_size_bytes gauge'
+echo "checkup_postgres_wal_filesystem_size_bytes $size"
+echo '# HELP checkup_postgres_wal_filesystem_avail_bytes Place libre sur le système de fichiers de pg_wal.'
+echo '# TYPE checkup_postgres_wal_filesystem_avail_bytes gauge'
+echo "checkup_postgres_wal_filesystem_avail_bytes $avail"

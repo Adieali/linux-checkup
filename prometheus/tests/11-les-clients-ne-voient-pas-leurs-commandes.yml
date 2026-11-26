@@ -1,0 +1,45 @@
+rule_files:
+  - ../rules/postgresql.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, l'extraction d'audit met le rejeu en pause sur db2 et échoue sans le relancer.
+  # La réplique reçoit toujours les WAL, mais son retard grandit. Le primaire, lui, n'a pas de retard.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_postgres_replay_paused{job="node", instance="db2:9100"}'
+        values: '0x4 1x20'
+      - series: 'checkup_postgres_replay_paused{job="node", instance="db1:9100"}'
+        values: '0x25'
+      - series: 'pg_replication_lag_seconds{job="postgres", instance="db2:9187"}'
+        values: '0x4 0+30x20'
+      - series: 'pg_replication_lag_seconds{job="postgres", instance="db1:9187"}'
+        values: '0x25'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: PostgresReplicaLagging
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: PostgresReplicaLagging
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: postgres
+              instance: db2:9187
+            exp_annotations:
+              summary: "la réplique db2:9187 a 2m 30s de retard sur le primaire"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresReplicaLagging.md
+      - eval_time: 8m
+        alertname: PostgresReplayPaused
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PostgresReplayPaused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: db2:9100
+            exp_annotations:
+              summary: "le rejeu des WAL est en pause sur db2:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresReplayPaused.md

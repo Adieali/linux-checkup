@@ -1,0 +1,3 @@
+# Le budget mémoire de Redis sur ce serveur, et ce qui en reste aux données une fois la copie d'une sauvegarde prévue.
+redis_memory_max: 400M
+redis_maxmemory: 180mb

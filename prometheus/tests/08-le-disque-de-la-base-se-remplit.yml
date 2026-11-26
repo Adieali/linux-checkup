@@ -1,0 +1,51 @@
+rule_files:
+  - ../rules/postgresql.yml
+
+evaluation_interval: 1m
+
+tests:
+  # La réplique db2 s'arrête à t=5m pour une mise à jour. Le slot de l'archive (mon) reste lu.
+  # Le volume de pg_wal de db1 (384 Mo) se remplit pendant ce temps ; celui de db2 reste à 30 %.
+  - interval: 1m
+    input_series:
+      - series: 'pg_replication_slots_slot_is_active{job="postgres", instance="db1:9187", slot_name="db2", slot_type="physical"}'
+        values: '1x4 0x30'
+      - series: 'pg_replication_slots_slot_is_active{job="postgres", instance="db1:9187", slot_name="mon", slot_type="physical"}'
+        values: '1x35'
+      - series: 'checkup_postgres_wal_filesystem_size_bytes{job="node", instance="db1:9100"}'
+        values: '402653184x35'
+      - series: 'checkup_postgres_wal_filesystem_avail_bytes{job="node", instance="db1:9100"}'
+        values: '300000000x4 46000000x30'
+      - series: 'checkup_postgres_wal_filesystem_size_bytes{job="node", instance="db2:9100"}'
+        values: '402653184x35'
+      - series: 'checkup_postgres_wal_filesystem_avail_bytes{job="node", instance="db2:9100"}'
+        values: '281857228x35'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PostgresReplicationSlotInactive
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: PostgresReplicationSlotInactive
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: postgres
+              instance: db1:9187
+              slot_name: db2
+              slot_type: physical
+            exp_annotations:
+              summary: "le slot db2 sur db1:9187 n'a plus de lecteur et retient les WAL"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresReplicationSlotInactive.md
+      - eval_time: 12m
+        alertname: PostgresWalVolumeFilling
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PostgresWalVolumeFilling
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: db1:9100
+            exp_annotations:
+              summary: "le volume de pg_wal sur db1:9100 est plein à 88.58%"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresWalVolumeFilling.md

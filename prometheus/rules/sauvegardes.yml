@@ -1,0 +1,21 @@
+groups:
+  - name: sauvegardes
+    rules:
+      # Incident 01. Un job qui écrit sous un point de montage vide « réussit » : on regarde le résultat sur le disque.
+      - alert: BackupMissingOnDisk
+        expr: checkup_backup_disk_mounted == 0 or time() - checkup_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "pas de sauvegarde récente sur le disque des sauvegardes de {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/BackupMissingOnDisk.md
+
+      # Incident 13. Une sauvegarde n'est validée que par une restauration.
+      - alert: BackupRestoreTestStale
+        expr: time() - checkup_restore_test_last_success_timestamp_seconds > 8 * 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: "aucun exercice de restauration réussi depuis {{ $value | humanizeDuration }} sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/BackupRestoreTestStale.md

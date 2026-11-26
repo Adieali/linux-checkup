@@ -1,4 +1,27 @@
 postgresql_conf_dir: /etc/postgresql/{{ postgresql_version }}/main
 postgresql_data_dir: /var/lib/postgresql/{{ postgresql_version }}/main
 postgresql_service: postgresql@{{ postgresql_version }}-main
-postgresql_primary: "{{ groups['db_primary'][0] }}"
+
+# À dimensionner avec le volume de pg_wal (incident 08).
+postgresql_max_slot_wal_keep_size: 1GB
+# Mémoire que le noyau ne reprend pas à la base tant qu'il en reste ailleurs (incident 05).
+postgresql_memory_low: 256M
+
+# Un rôle par composant, plafonné (incident 10) : une fuite de connexions dans l'un ne prive pas les autres.
+postgresql_app_roles:
+  # Le site, derrière son pool de connexions : le pool garde ses sessions exprès, pas d'idle_session_timeout.
+  - name: app
+    conn_limit: 20
+    configuration: {}
+  # Exports et rapports : une session oubliée est coupée.
+  - name: batch
+    conn_limit: 5
+    configuration: {idle_session_timeout: 2min}
+  # Une migration qui attend un verrou fige toutes les requêtes derrière elle (incident 09).
+  - name: migrations
+    conn_limit: 2
+    configuration: {lock_timeout: 2s}
+  # Console du back-office : lit et corrige, ne supprime pas (incident 12).
+  - name: support
+    conn_limit: 3
+    configuration: {}

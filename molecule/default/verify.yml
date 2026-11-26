@@ -123,16 +123,16 @@
   hosts: db_primary
   gather_facts: false
   tasks:
-    - name: Chaque réplique est en streaming sur son slot
+    - name: Chaque réplique, et l'archive des WAL, est en streaming sur son slot
       ansible.builtin.command: >-
-        psql -Atc "select count(*) from pg_replication_slots s
+        psql -Atc "select string_agg(s.slot_name, ' ' order by s.slot_name) from pg_replication_slots s
                    join pg_stat_replication r on r.pid = s.active_pid
                    where r.state = 'streaming'"
       become: true
       become_user: postgres
       register: streaming
       changed_when: false
-      failed_when: streaming.stdout | int != groups['db_replica'] | length
+      failed_when: streaming.stdout.split() != (groups['db_replica'] + groups['monitoring']) | sort
 
 - name: Redis
   hosts: redis
@@ -149,6 +149,172 @@
       register: auth
       changed_when: false
       failed_when: auth.stdout != 'PONG'
+
+- name: Réglages PostgreSQL
+  hosts: db_primary
+  gather_facts: false
+  become: true
+  become_user: postgres
+  tasks:
+    - name: Plafond des slots, transactions inactives, journal des modifications (incidents 08, 09, 12)
+      ansible.builtin.command: >-
+        psql -Atc "select name || '=' || setting || coalesce(unit, '') from pg_settings
+                   where name in ('max_slot_wal_keep_size', 'idle_in_transaction_session_timeout', 'log_statement')
+                   order by name"
+      register: settings
+      changed_when: false
+      failed_when: settings.stdout_lines != ['idle_in_transaction_session_timeout=900000ms', 'log_statement=mod', 'max_slot_wal_keep_size=1024MB']
+
+    - name: Chaque composant a son rôle, son plafond de connexions et ses réglages (incidents 09, 10)
+      ansible.builtin.command: >-
+        psql -Atc "select rolname || ' ' || rolconnlimit || ' ' || coalesce(array_to_string(rolconfig, ','), '-')
+                   from pg_roles where rolname in ('app', 'batch', 'migrations', 'support') order by 1"
+      register: roles
+      changed_when: false
+      failed_when: roles.stdout_lines != ['app 20 -', 'batch 5 idle_session_timeout=2min', 'migrations 2 lock_timeout=2s', 'support 3 -']
+
+    - name: Le support ne peut pas supprimer de commande (incident 12)
+      ansible.builtin.command: psql -d {{ app_database }} -c "set role support; delete from commandes where false"
+      register: support_delete
+      changed_when: false
+      failed_when: "'permission denied' not in support_delete.stderr"
+
+    - name: Le support lit toujours les commandes
+      ansible.builtin.command: psql -d {{ app_database }} -c "set role support; select count(*) from commandes"
+      changed_when: false
+
+- name: Mémoire de PostgreSQL (incident 05)
+  hosts: db
+  gather_facts: false
+  tasks:
+    - name: Postmaster protégé de l'OOM killer, mémoire réservée
+      ansible.builtin.shell: |
+        cat /proc/$(head -1 /var/lib/postgresql/{{ postgresql_version }}/main/postmaster.pid)/oom_score_adj
+        systemctl show -p MemoryLow --value postgresql@{{ postgresql_version }}-main
+      register: protection
+      changed_when: false
+      failed_when: protection.stdout_lines != ['-900', '268435456']
+
+- name: Rejeu de la réplique (incident 11)
+  hosts: db_replica
+  gather_facts: false
+  become: true
+  become_user: postgres
+  tasks:
+    - name: Le rejeu n'est pas en pause
+      ansible.builtin.command: psql -Atc "select pg_get_wal_replay_pause_state()"
+      register: replay
+      changed_when: false
+      failed_when: replay.stdout != 'not paused'
+
+- name: Sauvegardes, de bout en bout (incidents 01, 05, 13)
+  hosts: monitoring
+  gather_facts: false
+  tasks:
+    - name: Le disque des sauvegardes est déclaré dans fstab, avec nofail
+      ansible.builtin.command: findmnt --fstab -n -o OPTIONS /srv/backup
+      register: fstab
+      changed_when: false
+      failed_when: "'nofail' not in fstab.stdout"
+
+    - name: Les jobs ont leur plafond mémoire
+      ansible.builtin.command: systemctl show -p MemoryMax --value checkup-backup checkup-restore-test
+      register: memory_max
+      changed_when: false
+      failed_when: "'infinity' in memory_max.stdout"
+
+    - name: Une commande passée avant la sauvegarde
+      ansible.builtin.command: psql -d {{ app_database }} -c "insert into commandes (montant) values (10)"
+      delegate_to: "{{ postgresql_primary }}"
+      become: true
+      become_user: postgres
+      changed_when: true
+
+    # Incident 01 : sans son disque, le job ne doit pas écrire sous le point de montage.
+    - name: Le disque des sauvegardes démonté
+      ansible.builtin.systemd_service:
+        name: srv-backup.mount
+        state: stopped
+
+    - name: Sauvegarde lancée sans son disque
+      ansible.builtin.systemd_service:
+        name: checkup-backup.service
+        state: started
+
+    - name: systemd a remonté le disque avant le job
+      ansible.builtin.command: mountpoint /srv/backup
+      changed_when: false
+
+    - name: L'archivage des WAL, arrêté avec le disque, repart
+      ansible.builtin.systemd_service:
+        name: pg-receivewal.service
+        state: started
+
+    - name: Une commande passée après la sauvegarde, qui n'existe que dans les WAL archivés
+      ansible.builtin.command: psql -qAt -d {{ app_database }} -c "insert into commandes (montant) values (20) returning id"
+      delegate_to: "{{ postgresql_primary }}"
+      become: true
+      become_user: postgres
+      register: last_order
+      changed_when: true
+
+    - name: Le segment qui la contient est fermé
+      ansible.builtin.command: psql -Atc "select pg_walfile_name(pg_switch_wal())"
+      delegate_to: "{{ postgresql_primary }}"
+      become: true
+      become_user: postgres
+      register: segment
+      changed_when: true
+
+    - name: L'archive a reçu le segment en entier
+      ansible.builtin.stat:
+        path: /srv/backup/wal/{{ segment.stdout }}
+      register: archived
+      until: archived.stat.exists
+      retries: 20
+      delay: 1
+
+    - name: Exercice de restauration
+      ansible.builtin.systemd_service:
+        name: checkup-restore-test.service
+        state: started
+
+    - name: La restauration contient la commande passée après la sauvegarde
+      ansible.builtin.command: journalctl -u checkup-restore-test -n 30 -o cat
+      register: restore_log
+      changed_when: false
+      failed_when: ("la dernière n° " ~ last_order.stdout_lines[0] ~ "\n") not in (restore_log.stdout ~ "\n")
+
+- name: Mémoire de Redis (incident 14)
+  hosts: redis
+  gather_facts: false
+  tasks:
+    - name: Budget de l'unité, sans swap, et Redis survit à la perte d'un fork
+      ansible.builtin.command: systemctl show -p MemoryMax,MemorySwapMax,OOMPolicy redis-server
+      register: unit
+      changed_when: false
+      failed_when: unit.stdout_lines | sort != ['MemoryMax=419430400', 'MemorySwapMax=0', 'OOMPolicy=continue']
+
+    - name: maxmemory laisse la place d'une copie complète pendant une sauvegarde
+      ansible.builtin.shell: |
+        export REDISCLI_AUTH=$(awk '/^requirepass/ {print $2}' /etc/redis/checkup.conf)
+        redis-cli config get maxmemory | tail -1
+        redis-cli config get maxmemory-policy | tail -1
+      register: redis_config
+      changed_when: false
+      failed_when: >-
+        redis_config.stdout_lines[0] | int * 2 > 419430400
+        or redis_config.stdout_lines[1] != 'volatile-ttl'
+
+    - name: Une sauvegarde RDB aboutit
+      ansible.builtin.shell: |
+        export REDISCLI_AUTH=$(awk '/^requirepass/ {print $2}' /etc/redis/checkup.conf)
+        redis-cli bgsave >/dev/null
+        while redis-cli info persistence | grep -q '^rdb_bgsave_in_progress:1'; do sleep 0.2; done
+        redis-cli info persistence | grep '^rdb_last_bgsave_status' | tr -d '\r'
+      register: bgsave
+      changed_when: false
+      failed_when: bgsave.stdout != 'rdb_last_bgsave_status:ok'
 
 - name: Supervision
   hosts: monitoring

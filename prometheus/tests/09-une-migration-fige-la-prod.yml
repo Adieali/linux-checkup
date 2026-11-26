@@ -1,0 +1,30 @@
+rule_files:
+  - ../rules/postgresql.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, le rapport horaire ouvre une transaction puis attend l'ERP sans la fermer.
+  # Les requêtes actives de la boutique, elles, durent quelques dizaines de secondes au plus.
+  - interval: 1m
+    input_series:
+      - series: 'pg_stat_activity_max_tx_duration{job="postgres", instance="db1:9187", datname="boutique", state="idle in transaction"}'
+        values: '0x4 0+60x20'
+      - series: 'pg_stat_activity_max_tx_duration{job="postgres", instance="db1:9187", datname="boutique", state="active"}'
+        values: '30x25'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PostgresLongTransaction
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: PostgresLongTransaction
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: postgres
+              instance: db1:9187
+              datname: boutique
+              state: idle in transaction
+            exp_annotations:
+              summary: "une transaction « idle in transaction » est ouverte depuis 5m 0s sur db1:9187 (boutique)"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresLongTransaction.md

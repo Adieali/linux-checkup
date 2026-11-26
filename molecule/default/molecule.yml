@@ -37,6 +37,10 @@ platforms:
     groups: [monitoring]
 provisioner:
   name: ansible
+  config_options:
+    defaults:
+      # Un passage qui échoue garde ses handlers : sans ça, un fichier déjà modifié ne relance plus jamais son service.
+      force_handlers: true
   playbooks:
     converge: ../../site.yml
   inventory:

@@ -1,0 +1,22 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Sauvegarde complète du primaire par pg_basebackup, contrôlée par pg_verifybackup avant d'être publiée (incident 13).
+# Écrite dans un dossier à point puis renommée : un dossier daté est toujours une sauvegarde complète et vérifiée.
+set -euo pipefail
+bin=/usr/lib/postgresql/{{ postgresql_version }}/bin
+base=/srv/backup/base
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+tmp=$base/.en-cours-$stamp
+trap 'rm -rf "$tmp"' EXIT
+
+"$bin/pg_basebackup" -h {{ hostvars[postgresql_primary].ansible_default_ipv4.address }} -U replicator --no-password \
+  -D "$tmp" -X stream -c fast
+"$bin/pg_verifybackup" "$tmp"
+mv "$tmp" "$base/$stamp"
+echo "sauvegarde $stamp publiée"
+
+# Les {{ backup_keep }} dernières sauvegardes, et les WAL archivés depuis la plus ancienne : de quoi restaurer à n'importe quel instant.
+ls -1d "$base"/2* | head -n -{{ backup_keep }} | xargs -r rm -rf
+oldest=$(ls -1d "$base"/2* | head -1)
+first_wal=$(sed -n 's/^START WAL LOCATION: .* (file \(.*\))$/\1/p' "$oldest/backup_label")
+"$bin/pg_archivecleanup" /srv/backup/wal "$first_wal"

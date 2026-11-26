@@ -1,0 +1,17 @@
+[Unit]
+Description=Exercice de restauration de la dernière sauvegarde
+RequiresMountsFor=/srv/backup
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/local/sbin/checkup-restore-test
+# Le cluster restauré vit dans /var/lib/checkup-restore, jamais à côté de la prod.
+StateDirectory=checkup-restore
+StateDirectoryMode=0700
+TimeoutStartSec=30min
+MemoryMax=512M
+ProtectSystem=strict
+ReadWritePaths=/srv/backup
+PrivateTmp=yes
+NoNewPrivileges=yes

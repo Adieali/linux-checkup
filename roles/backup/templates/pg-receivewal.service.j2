@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Archivage continu des WAL de {{ postgresql_primary }} (pg_receivewal)
+# Le disque est déclaré dans fstab : systemd le monte avant, et arrête l'archivage s'il disparaît (incident 01).
+RequiresMountsFor=/srv/backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=postgres
+# Slot dédié sur le primaire : aucun segment ne manque à l'archive, même après une coupure.
+# --synchronous : chaque écriture est sur disque avant d'être confirmée, l'archive suit la base à la transaction près.
+ExecStart=/usr/lib/postgresql/{{ postgresql_version }}/bin/pg_receivewal -h {{ hostvars[postgresql_primary].ansible_default_ipv4.address }} \
+  -U replicator --no-password -S {{ inventory_hostname }} -D /srv/backup/wal --synchronous
+Restart=always
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,75 @@
+groups:
+  - name: postgresql
+    rules:
+      # Incidents 08 et 12. Un slot sans lecteur retient les WAL : pg_wal se remplit, et la réplique ou l'archive
+      # prend du retard. Au-delà de max_slot_wal_keep_size, le slot est invalidé.
+      - alert: PostgresReplicationSlotInactive
+        expr: pg_replication_slots_slot_is_active == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "le slot {{ $labels.slot_name }} sur {{ $labels.instance }} n'a plus de lecteur et retient les WAL"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresReplicationSlotInactive.md
+
+      # Incident 08. À 100 %, PostgreSQL s'arrête net, et ne redémarre pas sans place libre.
+      - alert: PostgresWalVolumeFilling
+        expr: 1 - checkup_postgres_wal_filesystem_avail_bytes / checkup_postgres_wal_filesystem_size_bytes > 0.7
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "le volume de pg_wal sur {{ $labels.instance }} est plein à {{ $value | humanizePercentage }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresWalVolumeFilling.md
+
+      # Incident 09. Une transaction ouverte garde ses verrous ; inactive, c'est souvent un appel externe en plein milieu.
+      - alert: PostgresLongTransaction
+        expr: >-
+          pg_stat_activity_max_tx_duration{state="idle in transaction"} > 60
+          or pg_stat_activity_max_tx_duration{state="active"} > 600
+        labels:
+          severity: warning
+        annotations:
+          summary: "une transaction « {{ $labels.state }} » est ouverte depuis {{ $value | humanizeDuration }} sur {{ $labels.instance }} ({{ $labels.datname }})"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresLongTransaction.md
+
+      # Incident 10. Un rôle qui approche son CONNECTION LIMIT fuit ses connexions, ou a besoin d'un pooler.
+      - alert: PostgresConnectionsNearLimit
+        expr: checkup_postgres_role_connections / checkup_postgres_role_connection_limit > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          limit: role
+        annotations:
+          summary: "le rôle {{ $labels.role }} utilise {{ $value | humanizePercentage }} de ses connexions sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresConnectionsNearLimit.md
+      # Et la base entière : au-delà, seuls les superutilisateurs se connectent encore.
+      - alert: PostgresConnectionsNearLimit
+        expr: sum by (instance, job) (pg_stat_activity_count) / on (instance, job) pg_settings_max_connections > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          limit: max_connections
+        annotations:
+          summary: "{{ $labels.instance }} utilise {{ $value | humanizePercentage }} de max_connections"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresConnectionsNearLimit.md
+
+      # Incident 11. La réplique est connectée, mais ses lecteurs voient le passé.
+      - alert: PostgresReplicaLagging
+        expr: pg_replication_lag_seconds > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "la réplique {{ $labels.instance }} a {{ $value | humanizeDuration }} de retard sur le primaire"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresReplicaLagging.md
+
+      # Incident 11. Un rejeu en pause reçoit toujours les WAL : la connexion au primaire reste verte.
+      - alert: PostgresReplayPaused
+        expr: checkup_postgres_replay_paused == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "le rejeu des WAL est en pause sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresReplayPaused.md

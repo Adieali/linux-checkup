@@ -2,6 +2,7 @@
   ansible.builtin.systemd_service:
     name: "{{ postgresql_service }}"
     state: restarted
+    daemon_reload: true
 
 - name: Recharger PostgreSQL
   ansible.builtin.systemd_service:

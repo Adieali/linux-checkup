@@ -1,0 +1,20 @@
+#!/bin/bash
+# Incidents 01 et 13 : on supervise le résultat des jobs, pas leur code de retour.
+# La sauvegarde du jour est-elle sur le bon disque, et quand une restauration a-t-elle réussi pour la dernière fois ?
+set -euo pipefail
+echo '# HELP checkup_backup_disk_mounted 1 si le disque des sauvegardes est monté sur /srv/backup.'
+echo '# TYPE checkup_backup_disk_mounted gauge'
+if ! mountpoint -q /srv/backup; then
+  # Les dates ne sont pas publiées : sous le point de montage, ce qu'on trouverait n'est pas sur le disque.
+  echo 'checkup_backup_disk_mounted 0'
+  exit 0
+fi
+echo 'checkup_backup_disk_mounted 1'
+
+latest=$(ls -1d /srv/backup/base/2* 2>/dev/null | tail -1 || true)
+echo '# HELP checkup_backup_last_success_timestamp_seconds Date de la dernière sauvegarde complète et vérifiée (0 : aucune).'
+echo '# TYPE checkup_backup_last_success_timestamp_seconds gauge'
+echo "checkup_backup_last_success_timestamp_seconds $([[ -n $latest ]] && stat -c %Y "$latest/backup_manifest" || echo 0)"
+echo '# HELP checkup_restore_test_last_success_timestamp_seconds Date du dernier exercice de restauration réussi (0 : aucun).'
+echo '# TYPE checkup_restore_test_last_success_timestamp_seconds gauge'
+echo "checkup_restore_test_last_success_timestamp_seconds $(stat -c %Y /srv/backup/restore-test.ok 2>/dev/null || echo 0)"

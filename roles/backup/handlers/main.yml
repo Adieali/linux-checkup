@@ -1,0 +1,9 @@
+- name: Recharger systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Redémarrer pg-receivewal
+  ansible.builtin.systemd_service:
+    name: pg-receivewal
+    state: restarted
+    daemon_reload: true

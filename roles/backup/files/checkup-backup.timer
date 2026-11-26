@@ -1,0 +1,10 @@
+[Unit]
+Description=Sauvegarde complète de la base, chaque nuit
+
+[Timer]
+OnCalendar=*-*-* 01:30
+# Rattrape la sauvegarde manquée si la machine était arrêtée à l'heure prévue.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

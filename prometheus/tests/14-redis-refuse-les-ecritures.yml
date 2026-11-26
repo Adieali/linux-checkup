@@ -1,0 +1,49 @@
+rule_files:
+  - ../rules/redis.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, le fork de la sauvegarde est tué faute de mémoire : Redis refuse les écritures.
+  - interval: 1m
+    input_series:
+      - series: 'redis_rdb_last_bgsave_status{job="redis", instance="db1:9121"}'
+        values: '1x4 0x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RedisBgsaveFailing
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: RedisBgsaveFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: redis
+              instance: db1:9121
+            exp_annotations:
+              summary: "la dernière sauvegarde RDB de db1:9121 a échoué : Redis refuse les écritures"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/RedisBgsaveFailing.md
+
+  # Redis atteint maxmemory à t=10m et évince 50 clés par minute pendant 10 minutes, puis plus rien.
+  - interval: 1m
+    input_series:
+      - series: 'redis_evicted_keys_total{job="redis", instance="db1:9121"}'
+        values: '0x10 50+50x9 500x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RedisEvicting
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RedisEvicting
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: redis
+              instance: db1:9121
+            exp_annotations:
+              summary: "db1:9121 a évincé 500 clés en 15 minutes"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/RedisEvicting.md
+      # Quinze minutes sans éviction : l'alerte retombe.
+      - eval_time: 40m
+        alertname: RedisEvicting
+        exp_alerts: []

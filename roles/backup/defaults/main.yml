@@ -1,0 +1,8 @@
+backup_keep: 7
+
+# Le disque des sauvegardes. Dans le lab, un dossier en tient lieu : un conteneur n'a pas de disque à brancher.
+# Sur un vrai serveur : src: UUID=..., fstype: ext4, opts: nofail,x-systemd.device-timeout=10s
+backup_disk:
+  src: /var/lib/lab-disks/backup
+  fstype: none
+  opts: bind,nofail

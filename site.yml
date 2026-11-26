@@ -18,6 +18,10 @@
   hosts: redis
   roles: [redis]
 
+- name: Sauvegardes
+  hosts: monitoring
+  roles: [backup]
+
 - name: Exporter système
   hosts: all
   roles: [prometheus.prometheus.node_exporter]

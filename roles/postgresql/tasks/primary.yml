@@ -29,9 +29,71 @@
   become: true
   become_user: postgres
 
-- name: Un slot par réplique
+# Un slot par réplique, et un pour l'archivage continu des WAL sur la machine des sauvegardes.
+# max_slot_wal_keep_size borne ce que chacun peut retenir (incident 08).
+- name: Un slot par lecteur du flux de réplication
   community.postgresql.postgresql_slot:
     name: "{{ item }}"
-  loop: "{{ groups['db_replica'] }}"
+    immediately_reserve: true
+  loop: "{{ groups['db_replica'] + groups['monitoring'] }}"
+  become: true
+  become_user: postgres
+
+- name: Un rôle par composant, plafonné (incidents 09, 10)
+  community.postgresql.postgresql_user:
+    name: "{{ item.name }}"
+    conn_limit: "{{ item.conn_limit }}"
+    configuration: "{{ item.configuration }}"
+    role_attr_flags: LOGIN
+  loop: "{{ postgresql_app_roles }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true
+  become_user: postgres
+
+- name: Base de la boutique
+  community.postgresql.postgresql_db:
+    name: "{{ app_database }}"
+    owner: app
+  become: true
+  become_user: postgres
+
+- name: Table des commandes
+  community.postgresql.postgresql_table:
+    login_db: "{{ app_database }}"
+    table: commandes
+    owner: app
+    columns:
+      - id bigint generated always as identity primary key
+      - cree_le timestamptz not null default now()
+      - montant numeric(10, 2) not null
+  become: true
+  become_user: postgres
+
+# Incident 12 : les suppressions passent par l'application et ses règles, pas par la console du support.
+- name: Le support lit et corrige les commandes, sans pouvoir en supprimer
+  community.postgresql.postgresql_privs:
+    login_db: "{{ app_database }}"
+    roles: support
+    type: "{{ item.type }}"
+    objs: "{{ item.objs }}"
+    schema: public
+    target_roles: "{{ item.target_roles | default(omit) }}"
+    privs: SELECT,UPDATE
+  loop:
+    - {type: table, objs: ALL_IN_SCHEMA}
+    # Et les tables que l'application créera plus tard.
+    - {type: default_privs, objs: TABLES, target_roles: app}
+  become: true
+  become_user: postgres
+
+- name: Les exports lisent les commandes
+  community.postgresql.postgresql_privs:
+    login_db: "{{ app_database }}"
+    roles: batch
+    type: table
+    objs: ALL_IN_SCHEMA
+    schema: public
+    privs: SELECT
   become: true
   become_user: postgres

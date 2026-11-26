@@ -1,0 +1,46 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Exercice de restauration (incident 13) : la dernière sauvegarde, rejouée avec les WAL archivés, dans un cluster
+# à part sur cette machine. Rien ne touche à la prod. Réussi, il date /srv/backup/restore-test.ok.
+set -euo pipefail
+bin=/usr/lib/postgresql/{{ postgresql_version }}/bin
+work=/var/lib/checkup-restore
+data=$work/data
+psql() { "$bin/psql" -X -At -h "$work" -p 5433 "$@"; }
+cleanup() {
+  [[ -f $data/postmaster.pid ]] && "$bin/pg_ctl" -D "$data" -m immediate stop >/dev/null 2>&1
+  rm -rf "$data"
+}
+trap cleanup EXIT
+cleanup
+
+latest=$(ls -1d /srv/backup/base/2* | tail -1)
+"$bin/pg_verifybackup" "$latest"
+cp -a "$latest" "$data"
+rm -f "$data/backup_manifest"
+
+# Sous Debian, la configuration vit hors du répertoire de données : la sauvegarde n'en contient pas.
+cat > "$data/postgresql.conf" <<EOF
+port = 5433
+listen_addresses = ''
+unix_socket_directories = '$work'
+restore_command = 'cp /srv/backup/wal/%f "%p"'
+EOF
+echo 'local all all peer' > "$data/pg_hba.conf"
+: > "$data/pg_ident.conf"
+# Rejoue tous les WAL archivés, puis devient une base à part entière.
+touch "$data/recovery.signal"
+
+"$bin/pg_ctl" -D "$data" -l "$work/postgres.log" -w -t 120 start
+for _ in $(seq 120); do
+  [[ $(psql -d postgres -c 'select pg_is_in_recovery()') == f ]] && break
+  sleep 1
+done
+[[ $(psql -d postgres -c 'select pg_is_in_recovery()') == f ]] || { echo "rejeu des WAL inachevé" >&2; exit 1; }
+
+# Démarrer ne suffit pas : tables et index intacts, et une requête métier qui répond.
+"$bin/pg_amcheck" -h "$work" -p 5433 --all --install-missing
+read -r count last < <(psql -d {{ app_database }} -F ' ' -c 'select count(*), coalesce(max(id), 0) from commandes')
+echo "restauration de $(basename "$latest") : $count commandes, la dernière n° $last"
+
+touch /srv/backup/restore-test.ok

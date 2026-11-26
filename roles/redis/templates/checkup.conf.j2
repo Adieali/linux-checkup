@@ -1,3 +1,10 @@
 # {{ ansible_managed }}
 bind 127.0.0.1 {{ ansible_default_ipv4.address }}
 requirepass {{ redis_password }}
+
+# Incident 14 : pendant une sauvegarde RDB, le fork peut copier toute la mémoire écrite entre-temps.
+# maxmemory laisse donc la place d'une copie complète sous le MemoryMax de l'unité ({{ redis_memory_max }}).
+maxmemory {{ redis_maxmemory }}
+# Des paniers qui vivent 7 jours après leur dernière modification : à court de place, partent d'abord ceux
+# dont l'expiration est la plus proche, donc les moins récemment modifiés. Jamais une clé sans expiration.
+maxmemory-policy volatile-ttl

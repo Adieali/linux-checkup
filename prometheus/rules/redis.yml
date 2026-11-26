@@ -1,0 +1,21 @@
+groups:
+  - name: redis
+    rules:
+      # Incident 14. Avec stop-writes-on-bgsave-error, une sauvegarde ratée fait refuser toutes les écritures (MISCONF).
+      - alert: RedisBgsaveFailing
+        expr: redis_rdb_last_bgsave_status == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "la dernière sauvegarde RDB de {{ $labels.instance }} a échoué : Redis refuse les écritures"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/RedisBgsaveFailing.md
+
+      # Incident 14. Des évictions : Redis est à maxmemory et efface des données pour en accepter de nouvelles.
+      - alert: RedisEvicting
+        expr: increase(redis_evicted_keys_total[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} a évincé {{ $value | humanize }} clés en 15 minutes"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/RedisEvicting.md

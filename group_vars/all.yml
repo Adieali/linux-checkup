@@ -8,6 +8,9 @@ redis_password: "{{ lookup('ansible.builtin.password', credentials_dir ~ '/redis
 
 front_vip: 172.30.0.200
 postgresql_version: 17
+postgresql_primary: "{{ groups['db_primary'][0] }}"
+# La base de la boutique : de quoi vérifier les droits des rôles et la restauration, pas une application.
+app_database: boutique
 
 # Résolveurs de la plateforme, derrière le cache local de chaque serveur. Dans le lab, le DNS embarqué de Docker.
 dns_resolvers: [127.0.0.11]
