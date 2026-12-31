@@ -115,3 +115,5 @@ molecule/default          le lab : 5 conteneurs, verify.yml
 - L'envoi des alertes : Alertmanager a un récepteur vide, les alertes se lisent dans son interface.
 - Un proxy sortant (incident 20) : le réglage n'est posé que si `http_proxy_url` est défini.
 - D'autres distributions que Debian 13.
+
+Licence MIT.
