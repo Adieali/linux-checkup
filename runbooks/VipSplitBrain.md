@@ -2,7 +2,7 @@
 
 ## Ce que dit l'alerte
 
-La VIP `vip` est présente sur plusieurs fronts à la fois, depuis une minute. Chaque front publie s'il porte la VIP (`ip addr`), et l'alerte les additionne.
+La VIP `vip` est présente sur plusieurs fronts à la fois, depuis trois minutes. Chaque front publie s'il porte la VIP (`ip addr`), et l'alerte les additionne.
 
 ## Impact
 

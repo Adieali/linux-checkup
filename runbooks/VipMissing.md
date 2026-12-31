@@ -2,7 +2,7 @@
 
 ## Ce que dit l'alerte
 
-Aucun front ne porte la VIP `vip` depuis une minute, alors que les fronts répondent à la supervision.
+Aucun front ne porte la VIP `vip` depuis trois minutes, alors que les fronts répondent à la supervision.
 
 ## Impact
 

@@ -46,9 +46,11 @@ groups:
           runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/HaproxyServerErrors.md
 
       # Incident 18. Deux porteurs : chacun répond aux ARP, les connexions se partagent au hasard.
+      # 3 minutes : chaque front publie une fois par minute, à son tour, et Prometheus lit toutes les 15 secondes.
+      # Pendant une minute et demie, une bascule réussie peut donner une somme de 0 ou de 2.
       - alert: VipSplitBrain
         expr: sum by (vip) (checkup_vip_present) > 1
-        for: 1m
+        for: 3m
         labels:
           severity: critical
         annotations:
@@ -57,7 +59,7 @@ groups:
 
       - alert: VipMissing
         expr: sum by (vip) (checkup_vip_present) == 0
-        for: 1m
+        for: 3m
         labels:
           severity: critical
         annotations:

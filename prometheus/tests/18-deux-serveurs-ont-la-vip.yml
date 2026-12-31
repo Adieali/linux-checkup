@@ -45,3 +45,27 @@ tests:
             exp_annotations:
               summary: "aucun front ne porte la VIP 172.30.0.200"
               runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/VipMissing.md
+
+  # Une bascule réussie : chaque front publie à son tour, la somme passe par 0 le temps que les deux soient relus.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_vip_present{job="node", instance="front1:9100", vip="172.30.0.200"}'
+        values: '1x4 0x15'
+      - series: 'checkup_vip_present{job="node", instance="front2:9100", vip="172.30.0.200"}'
+        values: '0x6 1x13'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: VipMissing
+        exp_alerts: []
+
+  # La même dans l'autre sens : la somme passe par 2.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_vip_present{job="node", instance="front1:9100", vip="172.30.0.200"}'
+        values: '1x6 0x13'
+      - series: 'checkup_vip_present{job="node", instance="front2:9100", vip="172.30.0.200"}'
+        values: '0x4 1x15'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: VipSplitBrain
+        exp_alerts: []
