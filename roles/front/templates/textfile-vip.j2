@@ -1,0 +1,9 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Incident 18 : chaque front dit s'il porte la VIP. Prometheus additionne : 2, c'est un split brain.
+set -euo pipefail
+present=0
+ip -o -4 addr show | grep -q ' {{ front_vip }}/' && present=1
+echo '# HELP checkup_vip_present 1 si cette machine porte la VIP.'
+echo '# TYPE checkup_vip_present gauge'
+echo "checkup_vip_present{vip=\"{{ front_vip }}\"} $present"

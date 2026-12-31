@@ -1,0 +1,50 @@
+groups:
+  - name: securite
+    rules:
+      # Incident 24. Un paquet à moitié configuré bloque toutes les mises à jour suivantes, en silence.
+      - alert: DpkgBrokenPackages
+        expr: checkup_dpkg_audit_problems > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "dpkg --audit signale {{ $value }} paquets dans un état incomplet sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/DpkgBrokenPackages.md
+
+      # Incident 24. « Pas d'erreur » ne veut pas dire « à jour » : des correctifs de sécurité qui attendent.
+      - alert: SecurityUpdatesPending
+        expr: checkup_apt_security_upgrades_pending > 0
+        for: 3d
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} mises à jour de sécurité attendent depuis plus de 3 jours sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/SecurityUpdatesPending.md
+
+      # Incident 26. Authentifié par sa clé, puis refusé par la pile account (pam_access) : personne n'entre plus.
+      - alert: SshAccountDenied
+        expr: checkup_ssh_account_denied > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} connexions SSH authentifiées puis refusées par PAM en 5 minutes sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/SshAccountDenied.md
+
+      # Incident 28. La plateforme planifie ses jobs avec des timers systemd : une ligne cron est un reste.
+      - alert: UnmanagedCronJob
+        expr: checkup_cron_unmanaged_entries > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} lignes cron hors paquets sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/UnmanagedCronJob.md
+
+      # Incident 29. Des persistances classiques d'un intrus, qui n'ont aucune raison d'exister ici.
+      - alert: PersistenceIndicator
+        expr: checkup_persistence_indicators > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "trace de persistance sur {{ $labels.instance }} : {{ $labels.indicator }} ({{ $value }})"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PersistenceIndicator.md

@@ -316,6 +316,181 @@
       changed_when: false
       failed_when: bgsave.stdout != 'rdb_last_bgsave_status:ok'
 
+- name: Socle de chaque serveur (incidents 16, 19 à 24, 27)
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: rp_filter strict, paquets jetés journalisés, keepalive à 5 minutes (incidents 16, 19)
+      ansible.builtin.command: >-
+        sysctl -n net.ipv4.conf.all.rp_filter net.ipv4.conf.default.rp_filter
+        net.ipv4.conf.all.log_martians net.ipv4.tcp_keepalive_time
+      register: kernel
+      changed_when: false
+      failed_when: kernel.stdout_lines != ['1', '1', '1', '300']
+
+    - name: Aucun service n'a de proxy sans no_proxy (incident 20)
+      ansible.builtin.shell: |
+        for env in /proc/[0-9]*/environ; do
+          vars=$(tr '\0' '\n' < "$env" 2>/dev/null) || continue
+          if grep -qiE '^https?_proxy=' <<< "$vars" && ! grep -qi '^no_proxy=' <<< "$vars"; then echo "${env%/environ}"; fi
+        done
+      args:
+        executable: /bin/bash
+      register: proxy
+      changed_when: false
+      failed_when: proxy.stdout | length > 0
+
+    - name: ndots laissé à sa valeur par défaut (incident 21)
+      ansible.builtin.command: grep -c ndots /etc/resolv.conf
+      register: ndots
+      changed_when: false
+      failed_when: ndots.stdout != '0'
+
+    - name: fstab relu comme au démarrage, sans erreur (incident 22)
+      ansible.builtin.command: findmnt --verify
+      changed_when: false
+
+    - name: Aucune unité en échec (incident 23)
+      ansible.builtin.command: systemctl --failed --no-legend --plain
+      register: failed_units
+      changed_when: false
+      failed_when: failed_units.stdout | length > 0
+
+    - name: unattended-upgrades actif, aucun paquet à moitié configuré (incident 24)
+      ansible.builtin.shell: |
+        apt-config dump APT::Periodic::Unattended-Upgrade
+        dpkg --audit
+      register: apt
+      changed_when: false
+      failed_when: apt.stdout_lines != ['APT::Periodic::Unattended-Upgrade "1";']
+
+    - name: Journal persistant, plafonné, limitation de débit écrite (incident 27)
+      ansible.builtin.shell: |
+        test -d /var/log/journal
+        systemd-analyze cat-config systemd/journald.conf | grep -E '^(Storage|SystemMaxUse|SystemKeepFree|RateLimitBurst)='
+      register: journald
+      changed_when: false
+      failed_when: journald.stdout_lines != ['Storage=persistent', 'SystemMaxUse=1G', 'SystemKeepFree=2G', 'RateLimitBurst=10000']
+
+- name: SSH et PAM (incidents 25, 26)
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Configuration effective du durcissement
+      ansible.builtin.shell: sshd -T | grep -E '^(passwordauthentication|ciphers|pubkeyacceptedalgorithms) '
+      register: sshd
+      changed_when: false
+      vars:
+        accepted: "{{ sshd.stdout_lines | select('match', 'pubkeyacceptedalgorithms ') | first | split(' ') | last | split(',') }}"
+      failed_when: >-
+        'passwordauthentication no' not in sshd.stdout_lines
+        or 'ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com' not in sshd.stdout_lines
+        or 'ssh-rsa' in accepted
+
+    # sshd garde la première valeur lue : un fichier qui passe après le durcissement ne peut pas le défaire.
+    - name: Un fichier contraire, lu après le durcissement, ne l'emporte pas
+      ansible.builtin.shell: |
+        trap 'rm -f /etc/ssh/sshd_config.d/99-verif.conf' EXIT
+        echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/99-verif.conf
+        sshd -T | grep '^passwordauthentication '
+      register: override
+      changed_when: false
+      failed_when: override.stdout != 'passwordauthentication no'
+
+    - name: pam_access dans la pile account, groupe entre parenthèses, pas de faillock
+      ansible.builtin.shell: |
+        grep -cE '^account\s+required\s+pam_access\.so nodefgroup$' /etc/pam.d/sshd
+        grep -cxF '+:(admins):ALL' /etc/security/access.conf
+        grep -rl pam_faillock /etc/pam.d/ | wc -l
+      register: pam
+      changed_when: false
+      failed_when: pam.stdout_lines != ['1', '1', '0']
+
+- name: Fronts (incidents 17, 23)
+  hosts: front
+  gather_facts: false
+  vars:
+    down_metric: 'haproxy_server_status{proxy="fronts",server="{{ groups[''front''][1] }}",state="DOWN"} 1'
+  tasks:
+    - name: Écoute possible sur une adresse pas encore posée (incident 23)
+      ansible.builtin.command: sysctl -n net.ipv4.ip_nonlocal_bind
+      register: nonlocal
+      changed_when: false
+      failed_when: nonlocal.stdout != '1'
+
+    # Le port de nginx reste ouvert : un contrôle TCP garderait ce front en service.
+    - name: Le service du second front s'arrête
+      ansible.builtin.systemd_service:
+        name: demo
+        state: stopped
+      when: inventory_hostname == groups['front'][1]
+
+    - name: HAProxy l'écarte (incident 17)
+      ansible.builtin.shell: curl -s localhost:8404/metrics | grep -cF '{{ down_metric }}'
+      register: down
+      changed_when: false
+      until: down.stdout == '1'
+      retries: 20
+      delay: 1
+      failed_when: down.stdout != '1'
+      when: inventory_hostname == groups['front'][0]
+
+    - name: Le site reste servi, sans une seule erreur
+      ansible.builtin.shell: for _ in $(seq 10); do curl -s -o /dev/null -w '%{http_code}\n' http://{{ front_vip }}/; done | sort -u
+      register: codes
+      changed_when: false
+      failed_when: codes.stdout != '200'
+      when: inventory_hostname == groups['front'][0]
+
+    - name: Le service du second front repart
+      ansible.builtin.systemd_service:
+        name: demo
+        state: started
+      when: inventory_hostname == groups['front'][1]
+
+    - name: HAProxy le reprend
+      ansible.builtin.shell: curl -s localhost:8404/metrics | grep -cF '{{ down_metric }}'
+      register: up_again
+      changed_when: false
+      until: up_again.stdout == '0'
+      retries: 20
+      delay: 1
+      failed_when: up_again.stdout != '0'
+      when: inventory_hostname == groups['front'][0]
+
+- name: HTTPS vu par un client strict (incident 15)
+  hosts: monitoring
+  gather_facts: false
+  tasks:
+    - name: La chaîne se vérifie avec la racine seule
+      ansible.builtin.command: curl -sS --fail --cacert /etc/ssl/checkup-racine.pem https://{{ front_vip }}/
+      register: https
+      changed_when: false
+      failed_when: "'linux-checkup' not in https.stdout"
+
+    - name: Le serveur envoie son certificat et l'intermédiaire, pas la racine
+      ansible.builtin.shell: openssl s_client -connect {{ front_vip }}:443 -showcerts </dev/null 2>/dev/null | grep -c 'BEGIN CERTIFICATE'
+      register: chain
+      changed_when: false
+      failed_when: chain.stdout != '2'
+
+    - name: Les jobs ont leur /tmp et un système en lecture seule (incident 28)
+      ansible.builtin.command: systemctl show -p PrivateTmp,ProtectSystem checkup-backup checkup-restore-test
+      register: hardening
+      changed_when: false
+      failed_when: hardening.stdout_lines | select | unique | sort != ['PrivateTmp=yes', 'ProtectSystem=strict']
+
+- name: Keepalive de la connexion de réplication (incident 19)
+  hosts: db_replica
+  gather_facts: false
+  tasks:
+    # Le minuteur lu sur la connexion elle-même : un réglage du noyau ne touche que les minuteurs armés après lui.
+    - name: Premier keepalive dans moins de 5 minutes
+      ansible.builtin.command: ss -tnoH state established '( dport = :5432 )'
+      register: replication
+      changed_when: false
+      failed_when: replication.stdout is not search('timer:\(keepalive,([0-5]min|[0-9.]+(sec|ms))')
+
 - name: Supervision
   hosts: monitoring
   gather_facts: false
@@ -376,6 +551,15 @@
       register: textfile
       until: textfile.json.data.result | length == groups['all'] | length
       retries: 20
+      delay: 3
+
+    - name: La VIP est portée par un seul front, vu par Prometheus (incident 18)
+      ansible.builtin.uri:
+        url: http://localhost:9090/api/v1/query?query=sum(checkup_vip_present)
+        return_content: true
+      register: vip
+      until: vip.json.data.result | length == 1 and vip.json.data.result[0].value[1] == '1'
+      retries: 30
       delay: 3
 
     - name: Prometheus envoie ses alertes à Alertmanager

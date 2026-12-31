@@ -1,0 +1,8 @@
+#!/bin/bash
+# Incident 27 : la limitation de débit de journald jette sans bruit. Elle ne laisse qu'une ligne
+# « Suppressed N messages from <unité> », et seulement si le service écrit de nouveau après la fenêtre.
+set -euo pipefail
+echo '# HELP checkup_journal_suppressed_messages Lignes jetées par journald sur les 5 dernières minutes.'
+echo '# TYPE checkup_journal_suppressed_messages gauge'
+journalctl _COMM=systemd-journald --since -5min -o cat 2>/dev/null |
+  awk '/^Suppressed [0-9]+ messages/ { n += $2 } END { printf "checkup_journal_suppressed_messages %d\n", n }'

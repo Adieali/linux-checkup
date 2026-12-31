@@ -7,6 +7,8 @@ postgresql_replication_password: "{{ lookup('ansible.builtin.password', credenti
 redis_password: "{{ lookup('ansible.builtin.password', credentials_dir ~ '/redis', length=32, chars=['ascii_letters', 'digits']) }}"
 
 front_vip: 172.30.0.200
+# Le nom du site, dans son certificat avec la VIP.
+front_site_name: www.checkup.lab
 postgresql_version: 17
 postgresql_primary: "{{ groups['db_primary'][0] }}"
 # La base de la boutique : de quoi vérifier les droits des rôles et la restauration, pas une application.
@@ -22,5 +24,9 @@ node_exporter_enabled_collectors:
   - systemd.enable-task-metrics
   # Connexions TCP par état, dont CLOSE_WAIT (incident 04).
   - tcpstat
+  # Les champs par défaut, plus les paquets jetés par rp_filter (incident 16). Pas de « $ » final :
+  # systemd le lirait comme une variable dans ExecStart.
+  - netstat:
+      fields: "^(.*_(InErrors|InErrs)|Ip_Forwarding|Ip(6|Ext)_(InOctets|OutOctets)|Icmp6?_(InMsgs|OutMsgs)|TcpExt_(Listen.*|Syncookies.*|TCPSynRetrans|TCPTimeouts|TCPOFOQueue|TCPRcvQDrop|IPReversePathFilter)|Tcp_(ActiveOpens|InSegs|OutSegs|OutRsts|PassiveOpens|RetransSegs|CurrEstab)|Udp6?_(InDatagrams|OutDatagrams|NoPorts|RcvbufErrors|SndbufErrors))"
   - textfile:
       directory: "{{ node_exporter_textfile_dir }}"

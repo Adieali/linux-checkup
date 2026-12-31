@@ -1,12 +1,12 @@
 # Serveur Debian 13 avec systemd, le même principe que l'image de linux-doctor.
 # Tout le reste est installé par les rôles Ansible.
+# Les listes apt restent dans l'image : vidées, leur dossier daté du build passerait pour un cache frais (cache_valid_time).
 FROM debian:13
 
 ENV container=docker DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends systemd systemd-sysv python3 python3-apt procps iproute2 \
- && rm -rf /var/lib/apt/lists/* \
  && systemctl mask getty.target systemd-udevd.service systemd-logind.service systemd-modules-load.service
 
 STOPSIGNAL SIGRTMIN+3

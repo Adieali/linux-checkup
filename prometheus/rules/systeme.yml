@@ -39,3 +39,64 @@ groups:
         annotations:
           summary: "{{ $labels.cgroup }} sur {{ $labels.instance }} a buté sur son plafond mémoire ({{ $labels.event }})"
           runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/CgroupMemoryMaxHit.md
+
+      # Incident 22. Une erreur dans fstab ne se voit qu'au redémarrage suivant, parfois des mois plus tard.
+      - alert: FstabInvalid
+        expr: checkup_fstab_errors > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "findmnt --verify trouve {{ $value }} erreurs dans /etc/fstab sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/FstabInvalid.md
+
+      # Incident 22. Des mois sans redémarrage, ce sont des mois de changements jamais testés au démarrage.
+      - alert: NotRebootedRecently
+        expr: time() - node_boot_time_seconds > 90 * 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} n'a pas redémarré depuis {{ $value | humanizeDuration }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/NotRebootedRecently.md
+
+      # Incident 23. Une unité en échec reste en échec : systemd a fini de la relancer.
+      - alert: SystemdUnitFailed
+        expr: node_systemd_unit_state{state="failed"} == 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "l'unité {{ $labels.name }} est en échec sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/SystemdUnitFailed.md
+
+      # Incident 27. journald a jeté des lignes d'un service qui écrivait trop vite.
+      - alert: JournalMessagesSuppressed
+        expr: checkup_journal_suppressed_messages > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "journald a jeté {{ $value }} lignes en 5 minutes sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/JournalMessagesSuppressed.md
+
+      # Incident 30. Des fichiers supprimés mais encore ouverts : de la place invisible pour du, que df compte.
+      - alert: DeletedFilesHoldingSpace
+        expr: checkup_deleted_open_bytes > 1024 * 1024 * 1024
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanize1024 }}o de fichiers supprimés restent ouverts sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/DeletedFilesHoldingSpace.md
+
+      # Incidents 01, 08, 30. Un système de fichiers presque plein, quel qu'il soit.
+      - alert: FilesystemAlmostFull
+        expr: >-
+          node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|squashfs|nsfs"}
+          / node_filesystem_size_bytes < 0.10
+          and node_filesystem_readonly == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.mountpoint }} sur {{ $labels.instance }} n'a plus que {{ $value | humanizePercentage }} de place libre"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/FilesystemAlmostFull.md

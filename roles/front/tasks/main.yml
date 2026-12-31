@@ -61,6 +61,36 @@
     mode: "0644"
   notify: Recharger nginx
 
+# Incident 23 : un service qui écoute sur la VIP doit pouvoir démarrer avant que keepalived ne l'ait posée.
+- name: Écoute possible sur une adresse pas encore posée
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_nonlocal_bind
+    value: "1"
+    sysctl_file: /etc/sysctl.d/60-checkup-front.conf
+
+# Incident 15 : sur le contrôleur, une racine, un intermédiaire et le certificat du site. Les clés restent dans .credentials/.
+- name: AC du lab et certificat du site
+  ansible.builtin.command: bash {{ role_path }}/files/lab-ca.sh {{ credentials_dir }}/ca {{ front_site_name }} {{ front_vip }}
+  args:
+    creates: "{{ credentials_dir }}/ca/site.pem"
+  delegate_to: localhost
+  run_once: true
+
+- name: Dossier des certificats de HAProxy
+  ansible.builtin.file:
+    path: /etc/haproxy/certs
+    state: directory
+    mode: "0700"
+
+# Le certificat suivi de son intermédiaire, puis la clé : un client strict vérifie la chaîne depuis la racine seule.
+- name: Certificat du site, avec sa chaîne
+  ansible.builtin.copy:
+    src: "{{ credentials_dir }}/ca/site.pem"
+    dest: /etc/haproxy/certs/site.pem
+    mode: "0600"
+  diff: false
+  notify: Recharger haproxy
+
 - name: HAProxy
   ansible.builtin.template:
     src: haproxy.cfg.j2
@@ -75,6 +105,12 @@
     dest: /etc/keepalived/keepalived.conf
     mode: "0644"
   notify: Redémarrer keepalived
+
+- name: Métrique de la VIP
+  ansible.builtin.template:
+    src: textfile-vip.j2
+    dest: /usr/local/lib/checkup/textfile/vip
+    mode: "0755"
 
 - name: Services du front actifs
   ansible.builtin.systemd_service:

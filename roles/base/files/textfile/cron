@@ -1,0 +1,19 @@
+#!/bin/bash
+# Incident 28 : la plateforme planifie ses jobs avec des timers systemd. Une ligne cron qui ne vient
+# d'aucun paquet est un reste de migration (le job tourne deux fois), ou une persistance.
+set -euo pipefail
+shopt -s nullglob
+files=()
+[[ -f /etc/crontab ]] && ! dpkg -S /etc/crontab >/dev/null 2>&1 && files+=(/etc/crontab)
+for f in /etc/cron.d/*; do
+  dpkg -S "$f" >/dev/null 2>&1 || files+=("$f")
+done
+files+=(/var/spool/cron/crontabs/*)
+count=0
+if (( ${#files[@]} )); then
+  # Lignes de job seulement : ni commentaires, ni lignes vides, ni affectations de variables.
+  count=$(grep -hvE '^[[:space:]]*(#|$|[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=)' "${files[@]}" | wc -l)
+fi
+echo '# HELP checkup_cron_unmanaged_entries Lignes cron hors paquets (crontab, cron.d, crontabs des comptes).'
+echo '# TYPE checkup_cron_unmanaged_entries gauge'
+echo "checkup_cron_unmanaged_entries $count"

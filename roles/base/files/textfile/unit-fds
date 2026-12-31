@@ -13,7 +13,8 @@ for proc in /proc/[0-9]*; do
   [[ $unit == *.service ]] || continue
   fds=$(ls -U "$proc/fd" 2>/dev/null | wc -l)
   limit=$(awk '/^Max open files/ { print $4 }' "$proc/limits" 2>/dev/null)
-  [[ -n $limit ]] && echo "$unit $fds $limit"
+  # if et pas &&, sinon un dernier processus disparu ferait échouer la boucle, et pipefail tout le collecteur.
+  if [[ -n $limit ]]; then echo "$unit $fds $limit"; fi
 done | awk '{
   ratio = $2 / $3
   if (!($1 in best) || ratio > best[$1]) { best[$1] = ratio; fds[$1] = $2; limit[$1] = $3 }

@@ -1,9 +1,52 @@
 - name: Paquets du socle
   ansible.builtin.apt:
     # dbus : le collecteur systemd de node_exporter interroge systemd par le bus.
-    name: [nftables, openssh-server, curl, ca-certificates, less, dbus, unbound]
+    name: [nftables, openssh-server, curl, ca-certificates, less, dbus, unbound, unattended-upgrades]
     update_cache: true
     cache_valid_time: 3600
+
+- name: Réglages du noyau
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/60-checkup.conf
+  loop: "{{ settings | dict2items }}"
+  vars:
+    settings:
+      # Incident 16 : filtrage strict du chemin de retour, posé pour all et pour les interfaces à venir ;
+      # log_martians fait apparaître les paquets jetés dans le journal du noyau.
+      net.ipv4.conf.all.rp_filter: 1
+      net.ipv4.conf.default.rp_filter: 1
+      net.ipv4.conf.all.log_martians: 1
+      net.ipv4.conf.default.log_martians: 1
+      # Incident 19 : un pare-feu à état oublie une connexion muette au bout d'une heure, parfois moins.
+      # Le premier keepalive part après 5 minutes au lieu de 2 heures. Les minuteurs déjà armés ne changent pas.
+      net.ipv4.tcp_keepalive_time: 300
+      net.ipv4.tcp_keepalive_intvl: 30
+      net.ipv4.tcp_keepalive_probes: 5
+
+# Incident 24 : correctifs de sécurité installés chaque nuit. Le collecteur apt dit s'il en reste en attente.
+- name: Mises à jour automatiques
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"
+
+# Incident 20 : un service n'hérite pas de l'environnement d'un shell. Sans proxy dans le lab, rien n'est posé.
+# Les deux casses, car les outils ne lisent pas les mêmes variables ; no_proxy pour que l'interne reste en direct.
+- name: Proxy sortant pour tous les services
+  ansible.builtin.copy:
+    dest: /etc/systemd/system.conf.d/proxy.conf
+    content: |
+      [Manager]
+      DefaultEnvironment={% for name in ['http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY'] %}"{{ name }}={{ http_proxy_url }}" {% endfor %}"no_proxy={{ no_proxy }}" "NO_PROXY={{ no_proxy }}"
+    mode: "0644"
+  vars:
+    no_proxy: "{{ (['localhost', '127.0.0.1', '::1'] + no_proxy_domains | default([])) | join(',') }}"
+  when: http_proxy_url is defined
+  notify: Relire la configuration de systemd
 
 - name: Cache DNS local
   ansible.builtin.template:
@@ -71,26 +114,65 @@
     state: directory
     mode: "0755"
 
-- name: Journal persistant
+# Incident 27 : persistant (Storage=persistent recrée /var/log/journal si un nettoyage l'a supprimé),
+# plafonné en place plutôt qu'en mémoire, et une limitation de débit écrite au lieu d'être déduite du disque.
+- name: Journal persistant et plafonné
   ansible.builtin.copy:
     dest: /etc/systemd/journald.conf.d/checkup.conf
     content: |
       [Journal]
       Storage=persistent
+      SystemMaxUse=1G
+      SystemKeepFree=2G
+      RateLimitIntervalSec=30s
+      RateLimitBurst=10000
     mode: "0644"
   notify: Redémarrer journald
 
-- name: Durcissement SSH
+# Incident 25 : sshd garde la première valeur lue, et lit sshd_config.d/*.conf dès sa première ligne.
+# Le durcissement va donc dans un fichier au nom qui passe avant les autres.
+- name: Durcissement SSH, lu en premier
   ansible.builtin.copy:
-    dest: /etc/ssh/sshd_config.d/checkup.conf
+    dest: /etc/ssh/sshd_config.d/10-checkup.conf
     content: |
+      # Écrit par Ansible (rôle base). sshd garde la première valeur lue : ce fichier passe avant les autres.
       PermitRootLogin prohibit-password
       PasswordAuthentication no
       KbdInteractiveAuthentication no
       X11Forwarding no
+      KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
+      Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
+      MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
+      # Une clé RSA reste acceptée, signée en rsa-sha2 : c'est la signature ssh-rsa (SHA-1) qui est refusée.
+      PubkeyAcceptedAlgorithms ssh-ed25519,ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256
     mode: "0644"
     validate: /usr/sbin/sshd -t -f %s
   notify: Recharger ssh
+
+- name: Groupe des administrateurs
+  ansible.builtin.group:
+    name: admins
+
+# Incident 26 : avec nodefgroup, un groupe s'écrit entre parenthèses ; un nom nu ne désigne qu'un utilisateur.
+# Une règle qui ne correspond à personne ne lève aucune erreur : la ligne suivante s'applique.
+# Sur un vrai serveur, le compte d'Ansible est dans admins ; le lab passe par docker exec, sans PAM.
+- name: Qui peut se connecter en SSH
+  ansible.builtin.copy:
+    dest: /etc/security/access.conf
+    content: |
+      # Écrit par Ansible (rôle base). Lu par pam_access pour sshd : la première règle qui correspond l'emporte.
+      +:root:LOCAL
+      +:(admins):ALL
+      -:ALL:ALL
+    mode: "0644"
+
+# Pile account : elle passe aussi pour une connexion par clé. Pas de faillock : SSH n'accepte pas de mot de passe,
+# et un verrouillage après N échecs donnerait à n'importe qui le moyen de bloquer un compte.
+- name: pam_access dans la pile account de sshd
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/sshd
+    line: "account    required     pam_access.so nodefgroup"
+    insertafter: '^account\s+required\s+pam_nologin\.so'
 
 - name: Pare-feu
   ansible.builtin.template:

@@ -1,0 +1,49 @@
+rule_files:
+  - ../rules/securite.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, une mise à jour s'interrompt : deux paquets restent à moitié configurés.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_dpkg_audit_problems{job="node", instance="mon:9100"}'
+        values: '0x4 2x100'
+      - series: 'checkup_dpkg_audit_problems{job="node", instance="db1:9100"}'
+        values: '0x105'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: DpkgBrokenPackages
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: DpkgBrokenPackages
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: mon:9100
+            exp_annotations:
+              summary: "dpkg --audit signale 2 paquets dans un état incomplet sur mon:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/DpkgBrokenPackages.md
+
+  # Cinq correctifs de sécurité attendent sur mon depuis t=0. db1, lui, se met à jour.
+  - interval: 5m
+    input_series:
+      - series: 'checkup_apt_security_upgrades_pending{job="node", instance="mon:9100"}'
+        values: '5x1200'
+      - series: 'checkup_apt_security_upgrades_pending{job="node", instance="db1:9100"}'
+        values: '0x1200'
+    alert_rule_test:
+      - eval_time: 2d
+        alertname: SecurityUpdatesPending
+        exp_alerts: []
+      - eval_time: 4d
+        alertname: SecurityUpdatesPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: mon:9100
+            exp_annotations:
+              summary: "5 mises à jour de sécurité attendent depuis plus de 3 jours sur mon:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/SecurityUpdatesPending.md

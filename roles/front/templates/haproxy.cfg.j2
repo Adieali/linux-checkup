@@ -17,7 +17,14 @@ defaults
 
 frontend web
     bind :80
+    bind :443 ssl crt /etc/haproxy/certs/site.pem
     default_backend fronts
+
+# Métriques de HAProxy pour Prometheus : état de chaque serveur, réponses par code (incident 17).
+frontend stats
+    bind :8404
+    no log
+    http-request use-service prometheus-exporter if { path /metrics }
 
 backend fronts
     # Contrôle HTTP de bout en bout (nginx et le service) : un port ouvert ne prouve pas qu'un serveur répond.

@@ -1,0 +1,27 @@
+rule_files:
+  - ../rules/reseau.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, une entrée « temporaire » est ajoutée dans /etc/hosts de front1 pendant une migration.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_etc_hosts_extra_entries{job="node", instance="front1:9100"}'
+        values: '0x4 1x100'
+      - series: 'checkup_etc_hosts_extra_entries{job="node", instance="front2:9100"}'
+        values: '0x105'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: EtcHostsOverride
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: EtcHostsOverride
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: front1:9100
+            exp_annotations:
+              summary: "1 entrées ajoutées à la main dans /etc/hosts sur front1:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/EtcHostsOverride.md

@@ -1,0 +1,47 @@
+rule_files:
+  - ../rules/front.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, front2 n'entend plus front1 (VRRP filtré) et prend la VIP lui aussi.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_vip_present{job="node", instance="front1:9100", vip="172.30.0.200"}'
+        values: '1x20'
+      - series: 'checkup_vip_present{job="node", instance="front2:9100", vip="172.30.0.200"}'
+        values: '0x4 1x15'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: VipSplitBrain
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: VipSplitBrain
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              vip: 172.30.0.200
+            exp_annotations:
+              summary: "la VIP 172.30.0.200 est portée par 2 fronts en même temps"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/VipSplitBrain.md
+
+  # À t=5m, keepalived s'arrête sur front1 et front2 ne prend pas le relais.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_vip_present{job="node", instance="front1:9100", vip="172.30.0.200"}'
+        values: '1x4 0x15'
+      - series: 'checkup_vip_present{job="node", instance="front2:9100", vip="172.30.0.200"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: VipMissing
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: VipMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              vip: 172.30.0.200
+            exp_annotations:
+              summary: "aucun front ne porte la VIP 172.30.0.200"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/VipMissing.md

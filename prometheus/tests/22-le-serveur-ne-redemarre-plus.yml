@@ -1,0 +1,49 @@
+rule_files:
+  - ../rules/systeme.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, une ligne de fstab vise un disque qui n'existe plus. Rien ne casse avant le prochain démarrage.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_fstab_errors{job="node", instance="db1:9100"}'
+        values: '0x4 1x20'
+      - series: 'checkup_fstab_errors{job="node", instance="db2:9100"}'
+        values: '0x25'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: FstabInvalid
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: FstabInvalid
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: db1:9100
+            exp_annotations:
+              summary: "findmnt --verify trouve 1 erreurs dans /etc/fstab sur db1:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/FstabInvalid.md
+
+  # À t=0, db1 tourne depuis 90 jours ; db2 vient de redémarrer.
+  - interval: 5m
+    input_series:
+      - series: 'node_boot_time_seconds{job="node", instance="db1:9100"}'
+        values: '-7776000x30'
+      - series: 'node_boot_time_seconds{job="node", instance="db2:9100"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: NotRebootedRecently
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: NotRebootedRecently
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: db1:9100
+            exp_annotations:
+              summary: "db1:9100 n'a pas redémarré depuis 90d 1h 0m 0s"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/NotRebootedRecently.md

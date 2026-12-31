@@ -1,0 +1,27 @@
+rule_files:
+  - ../rules/reseau.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, une deuxième interface arrive sur front1 : les réponses partent par la mauvaise, le noyau les jette.
+  - interval: 1m
+    input_series:
+      - series: 'node_netstat_TcpExt_IPReversePathFilter{job="node", instance="front1:9100"}'
+        values: '0x4 0+12x20'
+      - series: 'node_netstat_TcpExt_IPReversePathFilter{job="node", instance="front2:9100"}'
+        values: '3x25'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: ReversePathFilterDrops
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: ReversePathFilterDrops
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: front1:9100
+            exp_annotations:
+              summary: "front1:9100 jette des paquets par le filtrage du chemin de retour (rp_filter)"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/ReversePathFilterDrops.md

@@ -1,0 +1,59 @@
+rule_files:
+  - ../rules/front.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, l'application de front2 perd sa base : elle répond 500, son port reste ouvert.
+  # Un contrôle TCP la garderait en service ; le taux d'erreurs par serveur la désigne.
+  - interval: 1m
+    input_series:
+      - series: 'haproxy_server_http_responses_total{job="haproxy", instance="front1:8404", proxy="fronts", server="front2", code="5xx"}'
+        values: '0x4 0+20x20'
+      - series: 'haproxy_server_http_responses_total{job="haproxy", instance="front1:8404", proxy="fronts", server="front2", code="2xx"}'
+        values: '0+40x25'
+      - series: 'haproxy_server_http_responses_total{job="haproxy", instance="front1:8404", proxy="fronts", server="front1", code="5xx"}'
+        values: '0x25'
+      - series: 'haproxy_server_http_responses_total{job="haproxy", instance="front1:8404", proxy="fronts", server="front1", code="2xx"}'
+        values: '0+60x25'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: HaproxyServerErrors
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: HaproxyServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: haproxy
+              instance: front1:8404
+              proxy: fronts
+              server: front2
+            exp_annotations:
+              summary: "front2 renvoie 33.33% d'erreurs 5xx derrière HAProxy sur front1:8404"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/HaproxyServerErrors.md
+
+  # Avec le contrôle HTTP de bout en bout, HAProxy écarte front2 à t=5m ; front1 reste en service.
+  - interval: 1m
+    input_series:
+      - series: 'haproxy_server_status{job="haproxy", instance="front1:8404", proxy="fronts", server="front2", state="DOWN"}'
+        values: '0x4 1x20'
+      - series: 'haproxy_server_status{job="haproxy", instance="front1:8404", proxy="fronts", server="front1", state="DOWN"}'
+        values: '0x25'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HaproxyServerDown
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: HaproxyServerDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: haproxy
+              instance: front1:8404
+              proxy: fronts
+              server: front2
+              state: DOWN
+            exp_annotations:
+              summary: "HAProxy sur front1:8404 a écarté front2 du backend fronts"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/HaproxyServerDown.md

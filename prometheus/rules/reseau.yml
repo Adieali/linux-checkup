@@ -39,3 +39,23 @@ groups:
         annotations:
           summary: "un paquet de 1500 octets ne passe plus vers {{ $labels.instance }}, les petits passent"
           runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PathMtuReduced.md
+
+      # Incident 16. Une réponse qui ne repart pas par l'interface attendue est jetée sans trace dans les journaux.
+      - alert: ReversePathFilterDrops
+        expr: rate(node_netstat_TcpExt_IPReversePathFilter[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} jette des paquets par le filtrage du chemin de retour (rp_filter)"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/ReversePathFilterDrops.md
+
+      # Incident 21. /etc/hosts passe avant le DNS : une entrée « temporaire » y cache tout changement.
+      - alert: EtcHostsOverride
+        expr: checkup_etc_hosts_extra_entries > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} entrées ajoutées à la main dans /etc/hosts sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/EtcHostsOverride.md

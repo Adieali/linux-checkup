@@ -51,6 +51,23 @@ prometheus_scrape_configs:
     static_configs:
       - targets: "{{ groups['all'] }}"
     relabel_configs: *blackbox
+  # Le site en HTTPS, vu par un client strict qui ne connaît que la racine, et sans vérification (incident 15).
+  - job_name: https
+    metrics_path: /probe
+    params: {module: [https]}
+    static_configs:
+      - targets: ["https://{{ front_vip }}/"]
+    relabel_configs: *blackbox
+  - job_name: https_insecure
+    metrics_path: /probe
+    params: {module: [https_insecure]}
+    static_configs:
+      - targets: ["https://{{ front_vip }}/"]
+    relabel_configs: *blackbox
+  # HAProxy de chaque front : état des serveurs et réponses par code (incident 17).
+  - job_name: haproxy
+    static_configs:
+      - targets: "{{ groups['front'] | product([':8404']) | map('join') }}"
 
 # Sondes lancées par Prometheus sur la même machine : rien à ouvrir dans le pare-feu.
 blackbox_exporter_web_listen_address: 127.0.0.1:9115
@@ -78,6 +95,24 @@ blackbox_exporter_configuration_modules:
       ip_protocol_fallback: false
       dont_fragment: true
       payload_size: 1472
+  # Seule la racine dans le magasin, jamais d'intermédiaire : sinon la sonde complète la chaîne elle-même,
+  # et devient aveugle à un serveur qui ne l'envoie pas.
+  https:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      fail_if_not_ssl: true
+      tls_config:
+        ca_file: /etc/ssl/checkup-racine.pem
+  https_insecure:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      fail_if_not_ssl: true
+      tls_config:
+        insecure_skip_verify: true
 
 # Les alertes se lisent dans l'interface d'Alertmanager ; aucun envoi dans le lab.
 alertmanager_template_files: []

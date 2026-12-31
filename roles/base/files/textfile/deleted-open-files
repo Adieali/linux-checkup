@@ -1,0 +1,10 @@
+#!/bin/bash
+# Incident 30 : un fichier supprimé mais encore ouvert garde ses blocs. df les compte, du ne les trouve plus.
+# Pas de pipefail : un processus qui se termine pendant le parcours de /proc fait échouer find ou stat, c'est normal.
+set -u
+echo '# HELP checkup_deleted_open_bytes Taille des fichiers supprimés encore ouverts par un processus.'
+echo '# TYPE checkup_deleted_open_bytes gauge'
+# Un même fichier ouvert plusieurs fois ne compte qu'une fois (périphérique et inode).
+find /proc/[0-9]*/fd -lname '*(deleted)' -printf '%p\n' 2>/dev/null |
+  while read -r fd; do stat -L -c '%d:%i %s' "$fd" 2>/dev/null; done |
+  sort -u | awk '{ n += $2 } END { printf "checkup_deleted_open_bytes %d\n", n }'

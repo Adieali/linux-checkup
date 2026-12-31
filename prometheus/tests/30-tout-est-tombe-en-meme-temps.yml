@@ -1,0 +1,83 @@
+rule_files:
+  - ../rules/systeme.yml
+  - ../rules/postgresql.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, le journal de l'application, passé en debug, remplit /var/log. Supprimé à la main, il reste ouvert
+  # par le processus. Le /tmp en tmpfs plein ne compte pas.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_deleted_open_bytes{job="node", instance="db1:9100"}'
+        values: '0x4 5368709120x30'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="db1:9100", device="/dev/sdb1", fstype="ext4", mountpoint="/var/log"}'
+        values: '50000000000x4 4000000000x30'
+      - series: 'node_filesystem_size_bytes{job="node", instance="db1:9100", device="/dev/sdb1", fstype="ext4", mountpoint="/var/log"}'
+        values: '100000000000x35'
+      - series: 'node_filesystem_readonly{job="node", instance="db1:9100", device="/dev/sdb1", fstype="ext4", mountpoint="/var/log"}'
+        values: '0x35'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="db1:9100", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+        values: '60000000000x35'
+      - series: 'node_filesystem_size_bytes{job="node", instance="db1:9100", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+        values: '100000000000x35'
+      - series: 'node_filesystem_readonly{job="node", instance="db1:9100", device="/dev/sda1", fstype="ext4", mountpoint="/"}'
+        values: '0x35'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="db1:9100", device="tmpfs", fstype="tmpfs", mountpoint="/tmp"}'
+        values: '0x35'
+      - series: 'node_filesystem_size_bytes{job="node", instance="db1:9100", device="tmpfs", fstype="tmpfs", mountpoint="/tmp"}'
+        values: '1000000000x35'
+      - series: 'node_filesystem_readonly{job="node", instance="db1:9100", device="tmpfs", fstype="tmpfs", mountpoint="/tmp"}'
+        values: '0x35'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DeletedFilesHoldingSpace
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: DeletedFilesHoldingSpace
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: db1:9100
+            exp_annotations:
+              summary: "5Gio de fichiers supprimés restent ouverts sur db1:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/DeletedFilesHoldingSpace.md
+      - eval_time: 15m
+        alertname: FilesystemAlmostFull
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: FilesystemAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: db1:9100
+              device: /dev/sdb1
+              fstype: ext4
+              mountpoint: /var/log
+            exp_annotations:
+              summary: "/var/log sur db1:9100 n'a plus que 4% de place libre"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/FilesystemAlmostFull.md
+
+  # Pendant l'incident, quelqu'un a passé log_min_duration_statement à 0 « le temps de comprendre » (t=5m).
+  - interval: 5m
+    input_series:
+      - series: 'pg_settings_log_min_duration_statement_seconds{job="postgres", instance="db1:9187"}'
+        values: '-0.001 0x40'
+      - series: 'pg_settings_log_min_duration_statement_seconds{job="postgres", instance="db2:9187"}'
+        values: '-0.001x40'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: PostgresVerboseLogging
+        exp_alerts: []
+      - eval_time: 2h10m
+        alertname: PostgresVerboseLogging
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: postgres
+              instance: db1:9187
+            exp_annotations:
+              summary: "db1:9187 journalise toutes les requêtes depuis plus de 2 heures (log_min_duration_statement = 0)"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresVerboseLogging.md

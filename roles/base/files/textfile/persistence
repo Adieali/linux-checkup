@@ -1,0 +1,13 @@
+#!/bin/bash
+# Incident 29 : des persistances classiques d'un intrus, qui n'ont aucune raison d'exister ici.
+set -euo pipefail
+preload=0
+[[ -f /etc/ld.so.preload ]] && preload=$(grep -cvE '^[[:space:]]*(#|$)' /etc/ld.so.preload || true)
+uid0_extra=$(awk -F: '$3 == 0 && $1 != "root"' /etc/passwd | wc -l)
+# Un montage sur /proc/<pid> cache ce processus à ps et à top.
+proc_mounts=$(findmnt -rn -o TARGET | grep -cE '^/proc/[0-9]+(/|$)' || true)
+echo '# HELP checkup_persistence_indicators Traces de persistance, par type.'
+echo '# TYPE checkup_persistence_indicators gauge'
+echo "checkup_persistence_indicators{indicator=\"ld_so_preload\"} $preload"
+echo "checkup_persistence_indicators{indicator=\"uid0_extra\"} $uid0_extra"
+echo "checkup_persistence_indicators{indicator=\"proc_pid_mount\"} $proc_mounts"

@@ -1,0 +1,9 @@
+#!/bin/bash
+# Incident 22 : fstab n'est relu qu'au démarrage. findmnt --verify le relit maintenant, comme au boot.
+set -uo pipefail
+summary=$(findmnt --verify 2>&1 | tail -1)
+# « 0 parse errors, 1 error, 2 warnings », ou « Success, no errors or warnings detected ».
+errors=$(grep -oE '[0-9]+ (parse )?errors?' <<< "$summary" | awk '{ n += $1 } END { print n + 0 }')
+echo '# HELP checkup_fstab_errors Erreurs trouvées par findmnt --verify dans /etc/fstab (avertissements exclus).'
+echo '# TYPE checkup_fstab_errors gauge'
+echo "checkup_fstab_errors $errors"

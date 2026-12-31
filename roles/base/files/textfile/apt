@@ -1,0 +1,20 @@
+#!/bin/bash
+# Incident 24 : « pas d'erreur » ne veut pas dire « à jour ».
+# Un paquet à moitié configuré bloque tout ; des correctifs de sécurité en attente se comptent.
+set -euo pipefail
+# La simulation d'apt prend plusieurs secondes : elle n'est refaite que si dpkg ou les listes de paquets ont changé,
+# et au moins une fois par heure. Le cache vit dans le seul dossier où le lanceur peut écrire.
+cache=/var/lib/node_exporter/.apt.cache
+if [[ ! -s $cache || $cache -ot /var/lib/dpkg/status || $cache -ot /var/lib/apt/lists || -n $(find "$cache" -mmin +60) ]]; then
+  {
+    echo '# HELP checkup_dpkg_audit_problems Lignes signalées par dpkg --audit (paquets dans un état incomplet).'
+    echo '# TYPE checkup_dpkg_audit_problems gauge'
+    echo "checkup_dpkg_audit_problems $(dpkg --audit 2>/dev/null | grep -c '^ ' || true)"
+    # Simulation sur les listes déjà présentes : rien n'est téléchargé ni installé.
+    echo '# HELP checkup_apt_security_upgrades_pending Mises à jour en attente venant du dépôt de sécurité.'
+    echo '# TYPE checkup_apt_security_upgrades_pending gauge'
+    echo "checkup_apt_security_upgrades_pending $(apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null | grep -c '^Inst .*-security' || true)"
+  } > "$cache.tmp"
+  mv "$cache.tmp" "$cache"
+fi
+cat "$cache"

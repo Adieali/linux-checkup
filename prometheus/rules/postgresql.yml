@@ -73,3 +73,13 @@ groups:
         annotations:
           summary: "le rejeu des WAL est en pause sur {{ $labels.instance }}"
           runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresReplayPaused.md
+
+      # Incident 30. Un niveau de journalisation monté « le temps de l'incident », jamais redescendu.
+      - alert: PostgresVerboseLogging
+        expr: pg_settings_log_min_duration_statement_seconds == 0
+        for: 2h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} journalise toutes les requêtes depuis plus de 2 heures (log_min_duration_statement = 0)"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PostgresVerboseLogging.md

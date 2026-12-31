@@ -1,0 +1,65 @@
+groups:
+  - name: front
+    rules:
+      # Incident 15. La sonde ne fait confiance qu'à la racine, comme un client strict : une chaîne servie sans
+      # son intermédiaire échoue, alors qu'un navigateur la complète tout seul. La même sonde sans vérification
+      # passe : c'est la chaîne, pas le service.
+      - alert: TlsChainInvalid
+        expr: probe_success{job="https"} == 0 and on (instance) probe_success{job="https_insecure"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "la chaîne de certificats servie par {{ $labels.instance }} ne se vérifie pas depuis la racine seule"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/TlsChainInvalid.md
+
+      # Incident 15. Le premier certificat de la chaîne à expirer, intermédiaire compris.
+      - alert: TlsCertificateExpiring
+        expr: probe_ssl_earliest_cert_expiry{job="https"} - time() < 14 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "un certificat servi par {{ $labels.instance }} expire dans {{ $value | humanizeDuration }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/TlsCertificateExpiring.md
+
+      # Incident 17. Le contrôle de santé de HAProxy a écarté un serveur.
+      - alert: HaproxyServerDown
+        expr: haproxy_server_status{state="DOWN"} == 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HAProxy sur {{ $labels.instance }} a écarté {{ $labels.server }} du backend {{ $labels.proxy }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/HaproxyServerDown.md
+
+      # Incident 17. Un serveur répond des erreurs alors que son contrôle de santé reste vert.
+      - alert: HaproxyServerErrors
+        expr: >-
+          sum by (instance, job, proxy, server) (rate(haproxy_server_http_responses_total{code="5xx"}[5m]))
+          / sum by (instance, job, proxy, server) (rate(haproxy_server_http_responses_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.server }} renvoie {{ $value | humanizePercentage }} d'erreurs 5xx derrière HAProxy sur {{ $labels.instance }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/HaproxyServerErrors.md
+
+      # Incident 18. Deux porteurs : chacun répond aux ARP, les connexions se partagent au hasard.
+      - alert: VipSplitBrain
+        expr: sum by (vip) (checkup_vip_present) > 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "la VIP {{ $labels.vip }} est portée par {{ $value }} fronts en même temps"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/VipSplitBrain.md
+
+      - alert: VipMissing
+        expr: sum by (vip) (checkup_vip_present) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "aucun front ne porte la VIP {{ $labels.vip }}"
+          runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/VipMissing.md

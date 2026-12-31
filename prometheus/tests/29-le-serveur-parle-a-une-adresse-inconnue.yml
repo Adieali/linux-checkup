@@ -1,0 +1,30 @@
+rule_files:
+  - ../rules/securite.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, une bibliothèque apparaît dans /etc/ld.so.preload de front2. Aucun compte UID 0 en plus.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_persistence_indicators{job="node", instance="front2:9100", indicator="ld_so_preload"}'
+        values: '0x4 1x10'
+      - series: 'checkup_persistence_indicators{job="node", instance="front2:9100", indicator="uid0_extra"}'
+        values: '0x15'
+      - series: 'checkup_persistence_indicators{job="node", instance="front1:9100", indicator="ld_so_preload"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PersistenceIndicator
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: PersistenceIndicator
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: node
+              instance: front2:9100
+              indicator: ld_so_preload
+            exp_annotations:
+              summary: "trace de persistance sur front2:9100 : ld_so_preload (1)"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/PersistenceIndicator.md

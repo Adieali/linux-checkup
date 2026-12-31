@@ -1,0 +1,7 @@
+#!/bin/bash
+# Incident 26 : une clé acceptée puis un refus de la pile account de PAM (pam_access).
+# Ce ne sont pas des attaques, un attaquant ne passe pas l'authentification : ce sont des gens légitimes refusés.
+set -euo pipefail
+echo '# HELP checkup_ssh_account_denied Connexions SSH authentifiées puis refusées par PAM, sur les 5 dernières minutes.'
+echo '# TYPE checkup_ssh_account_denied gauge'
+echo "checkup_ssh_account_denied $(journalctl -u ssh --since -5min -o cat 2>/dev/null | grep -c 'by PAM account configuration' || true)"

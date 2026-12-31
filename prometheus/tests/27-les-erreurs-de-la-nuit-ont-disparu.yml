@@ -1,0 +1,27 @@
+rule_files:
+  - ../rules/systeme.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, le batch de nuit écrit ses erreurs en rafale : journald en jette 1250.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_journal_suppressed_messages{job="node", instance="db1:9100"}'
+        values: '0x4 1250x3 0x10'
+      - series: 'checkup_journal_suppressed_messages{job="node", instance="db2:9100"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: JournalMessagesSuppressed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: JournalMessagesSuppressed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: db1:9100
+            exp_annotations:
+              summary: "journald a jeté 1250 lignes en 5 minutes sur db1:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/JournalMessagesSuppressed.md

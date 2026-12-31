@@ -1,0 +1,48 @@
+rule_files:
+  - ../rules/front.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, le certificat renouvelé est servi sans son intermédiaire : la sonde stricte échoue, la sonde
+  # qui ne vérifie rien passe toujours.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="https", instance="https://172.30.0.200/"}'
+        values: '1x4 0x20'
+      - series: 'probe_success{job="https_insecure", instance="https://172.30.0.200/"}'
+        values: '1x25'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: TlsChainInvalid
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: TlsChainInvalid
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: https
+              instance: https://172.30.0.200/
+            exp_annotations:
+              summary: "la chaîne de certificats servie par https://172.30.0.200/ ne se vérifie pas depuis la racine seule"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/TlsChainInvalid.md
+
+  # Le certificat le plus proche de l'expiration finit à t=20j.
+  - interval: 5m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="https", instance="https://172.30.0.200/"}'
+        values: '1728000x3000'
+    alert_rule_test:
+      - eval_time: 5d
+        alertname: TlsCertificateExpiring
+        exp_alerts: []
+      - eval_time: 7d
+        alertname: TlsCertificateExpiring
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: https
+              instance: https://172.30.0.200/
+            exp_annotations:
+              summary: "un certificat servi par https://172.30.0.200/ expire dans 13d 0h 0m 0s"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/TlsCertificateExpiring.md

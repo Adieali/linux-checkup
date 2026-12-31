@@ -1,0 +1,30 @@
+rule_files:
+  - ../rules/systeme.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Au démarrage (t=5m), nginx veut écouter sur la VIP avant que keepalived ne l'ait posée, et abandonne.
+  - interval: 1m
+    input_series:
+      - series: 'node_systemd_unit_state{job="node", instance="front1:9100", name="nginx.service", state="failed", type="notify"}'
+        values: '0x4 1x10'
+      - series: 'node_systemd_unit_state{job="node", instance="front1:9100", name="haproxy.service", state="failed", type="notify"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SystemdUnitFailed
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: SystemdUnitFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: front1:9100
+              name: nginx.service
+              state: failed
+              type: notify
+            exp_annotations:
+              summary: "l'unité nginx.service est en échec sur front1:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/SystemdUnitFailed.md

@@ -1,0 +1,30 @@
+rule_files:
+  - ../rules/securite.yml
+
+evaluation_interval: 1m
+
+tests:
+  # À t=5m, une règle de access.conf ne correspond plus au groupe des admins : leurs clés passent, PAM refuse.
+  - interval: 1m
+    input_series:
+      - series: 'checkup_ssh_account_denied{job="node", instance="front1:9100"}'
+        values: '0x4 3x5 0x10'
+      - series: 'checkup_ssh_account_denied{job="node", instance="front2:9100"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SshAccountDenied
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: SshAccountDenied
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              instance: front1:9100
+            exp_annotations:
+              summary: "3 connexions SSH authentifiées puis refusées par PAM en 5 minutes sur front1:9100"
+              runbook_url: https://github.com/Adieali/linux-checkup/blob/main/runbooks/SshAccountDenied.md
+      - eval_time: 15m
+        alertname: SshAccountDenied
+        exp_alerts: []

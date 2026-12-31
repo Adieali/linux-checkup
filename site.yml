@@ -70,6 +70,12 @@
 
 - name: Supervision
   hosts: monitoring
+  pre_tasks:
+    - name: La racine de l'AC du lab, pour les sondes HTTPS
+      ansible.builtin.copy:
+        src: "{{ credentials_dir }}/ca/racine.pem"
+        dest: /etc/ssl/checkup-racine.pem
+        mode: "0644"
   roles:
     - prometheus.prometheus.blackbox_exporter
     - prometheus.prometheus.alertmanager
